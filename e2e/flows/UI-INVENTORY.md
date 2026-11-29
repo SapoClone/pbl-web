@@ -260,8 +260,8 @@ Everything below comes from the source; I did not run the app. `src` means `/hom
 
 ## 5. Inventory (`/inventory?tab=…`, `InventoryPage.tsx`, `InventoryForms.tsx`, `InventoryExtras.tsx`, `InventoryAdvanced.tsx`, `InventoryTables.tsx`)
 
-- Tab ids: stock, balances, receipts, issues, transfers, stocktakes, ledger, movements, thresholds, reconcile, warehouses. Sidebar labels are in the navigation table. The in-page tabs component reads `?tab=` on load. Tab labels in `InventoryTables.tsx` include "Tồn kho", "Tồn theo kho", "Sổ kho", "Biến động kho", "Định mức".
-- Toolbar selects: "Chi nhánh" (first option "Chọn chi nhánh" / "Đang tải chi nhánh...") and "Kho" (first option "Chọn kho" / "Đang tải kho..."). Real mode needs a branch selected for stock-level queries.
+- Tab ids: stock, receipts, issues, transfers, stocktakes, ledger, movements, thresholds, reconcile, warehouses. The in-page tabs read `?tab=` on load. Existing `?tab=balances` links open `stock`.
+- On "Tồn kho", select "Chi nhánh" and "Kho thao tác" to view warehouse balances. Users with access to active central or quarantine warehouses can select "Kho trung tâm / cách ly" in the branch selector.
 - Create buttons per tab:
   - receipts: "Tạo phiếu nhập"
   - issues: "Tạo phiếu xuất"
@@ -269,7 +269,7 @@ Everything below comes from the source; I did not run the app. `src` means `/hom
   - stocktakes: "Tạo phiếu kiểm"
   - warehouses: "Thêm kho"
   - They are disabled in demo.
-- Stock tab: "Xuất tồn kho" (`GET /inventory/api/v1/stock/export`, disabled without a branch). Stock lookup field has placeholder "Nhập chính xác SKU hoặc quét mã vạch..." and a submit button (the lookup is disabled unless a branch is selected).
+- Stock tab: the cards, table, SKU/barcode lookup and "Xuất tồn kho" all use the selected warehouse. CSV is generated from the loaded rows. Click a product to see in-transit stock, average unit cost, valuation and balances in accessible warehouses.
 - Thresholds tab: buttons "Theo chi nhánh" and a warehouse-level threshold button.
 - Reconcile tab: a run button that calls `POST /inventory/api/v1/stocks/reconcile`.
 - **Create document modal** (title by mode):

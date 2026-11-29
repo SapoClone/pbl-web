@@ -4,9 +4,9 @@ import { CopyCodeBadge } from "@/components/ui/micro-ux"
 import type { CatalogVariant } from "@/api/catalog/variants"
 import type { StockIssue, StockLevel, StockReceipt, StockTransfer, Stocktake, Warehouse } from "@/api/inventory/stock"
 
-export type InventoryTab = "stock" | "balances" | "ledger" | "movements" | "thresholds" | "reconcile" | "receipts" | "issues" | "transfers" | "stocktakes" | "warehouses"
+export type InventoryTab = "stock" | "ledger" | "movements" | "thresholds" | "reconcile" | "receipts" | "issues" | "transfers" | "stocktakes" | "warehouses"
 export const tabs: Array<{ id: InventoryTab; label: string }> = [
-  { id: "stock", label: "Tồn kho" }, { id: "balances", label: "Tồn theo kho" }, { id: "ledger", label: "Sổ kho" }, { id: "movements", label: "Biến động kho" }, { id: "thresholds", label: "Định mức" }, { id: "reconcile", label: "Đối soát" }, { id: "receipts", label: "Nhập kho" }, { id: "issues", label: "Xuất kho" }, { id: "transfers", label: "Chuyển kho" }, { id: "stocktakes", label: "Kiểm kho" }, { id: "warehouses", label: "Danh sách kho" }
+  { id: "stock", label: "Tồn kho" }, { id: "ledger", label: "Sổ kho" }, { id: "movements", label: "Biến động kho" }, { id: "thresholds", label: "Định mức" }, { id: "reconcile", label: "Đối soát" }, { id: "receipts", label: "Nhập kho" }, { id: "issues", label: "Xuất kho" }, { id: "transfers", label: "Chuyển kho" }, { id: "stocktakes", label: "Kiểm kho" }, { id: "warehouses", label: "Danh sách kho" }
 ]
 
 const quantity = (value?: string | number | null) => Number(value ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 3 })
@@ -19,8 +19,39 @@ function Status({ value }: { value: string }) {
   return <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${done ? "bg-emerald-50 text-emerald-700" : cancelled ? "bg-slate-100 text-slate-500" : "bg-amber-50 text-amber-700"}`}>{statusLabels[value] ?? value}</span>
 }
 
-export function StockTable({ rows, loading = false }: { rows: StockLevel[]; loading?: boolean }) {
-  return <TableShell empty={rows.length === 0} loading={loading}><table className="w-full min-w-[900px] text-left text-sm"><thead><tr>{["Sản phẩm", "SKU / Barcode", "Tồn thực tế", "Đang giữ", "Khả dụng", "Định mức", "Trạng thái"].map((item) => <th key={item}>{item}</th>)}</tr></thead><tbody>{rows.map((item) => <tr key={`${item.branchId}-${item.variantId}`}><td><b>{item.name ?? "Chưa đồng bộ tên"}</b>{item.variantLabel && <small>{item.variantLabel}</small>}</td><td>{item.sku ? <CopyCodeBadge code={item.sku} variant="mono" /> : "—"}{item.barcode && <small>{item.barcode}</small>}</td><td>{quantity(item.onHand)}</td><td>{quantity(item.reserved)}</td><td className="font-semibold text-[#163d36]">{quantity(item.available)}</td><td>{item.minQuantity === null ? "Chưa đặt" : `Tối thiểu ${quantity(item.minQuantity)}`}</td><td><Status value={item.level === "ok" ? "ACTIVE" : item.level === "below_min" ? "PENDING_APPROVAL" : "INACTIVE"} /></td></tr>)}</tbody></table></TableShell>
+export function StockTable({ rows, loading = false, onSelectSku }: {
+  rows: StockLevel[]
+  loading?: boolean
+  onSelectSku?: (skuId: string) => void
+}) {
+  return (
+    <TableShell empty={rows.length === 0} loading={loading}>
+      <table className="w-full min-w-[900px] text-left text-sm">
+        <thead><tr>{["Sản phẩm", "SKU / Barcode", "Tồn thực tế", "Đang giữ", "Khả dụng", "Định mức", "Trạng thái"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
+        <tbody>{rows.map((item) => {
+          const name = item.name ?? "Chưa đồng bộ tên"
+          return (
+            <tr key={`${item.branchId}-${item.variantId}`}>
+              <td>
+                {onSelectSku ? (
+                  <button type="button" onClick={() => onSelectSku(item.variantId)} className="text-left font-semibold text-[#16866f] hover:underline focus-visible:underline">
+                    {name}
+                  </button>
+                ) : <b>{name}</b>}
+                {item.variantLabel && <small>{item.variantLabel}</small>}
+              </td>
+              <td>{item.sku ? <CopyCodeBadge code={item.sku} variant="mono" /> : "—"}{item.barcode && <small>{item.barcode}</small>}</td>
+              <td>{quantity(item.onHand)}</td>
+              <td>{quantity(item.reserved)}</td>
+              <td className="font-semibold text-[#163d36]">{quantity(item.available)}</td>
+              <td>{item.minQuantity === null ? "Chưa đặt" : `Tối thiểu ${quantity(item.minQuantity)}`}</td>
+              <td><Status value={item.level === "ok" ? "ACTIVE" : item.level === "below_min" ? "PENDING_APPROVAL" : "INACTIVE"} /></td>
+            </tr>
+          )
+        })}</tbody>
+      </table>
+    </TableShell>
+  )
 }
 
 export function DocumentTable({ type, rows, warehouses, variants, pendingId, loading = false, onAction }: { type: "receipt" | "issue" | "transfer" | "stocktake"; rows: Array<StockReceipt | StockIssue | StockTransfer | Stocktake>; warehouses: Warehouse[]; variants: CatalogVariant[]; pendingId?: string; loading?: boolean; onAction: (action: string, item: StockReceipt | StockIssue | StockTransfer | Stocktake) => void }) {

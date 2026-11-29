@@ -36,7 +36,6 @@ export const navigation: NavigationItem[] = [
     to: "/inventory", permission: "inventory.view",
     children: [
       { label: "Tổng quan tồn kho", tab: "stock" },
-      { label: "Tồn theo kho", tab: "balances" },
       { label: "Nhập kho", tab: "receipts" },
       { label: "Xuất kho", tab: "issues" },
       { label: "Chuyển kho", tab: "transfers" },

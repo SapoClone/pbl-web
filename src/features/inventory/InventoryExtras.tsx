@@ -9,7 +9,7 @@ const qty = (value: string | number | null | undefined) => Number(value ?? 0).to
 const date = (value?: string | null) => value ? new Date(value).toLocaleString("vi-VN") : "—"
 const inputClass = "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#16866f]"
 
-export function StockLookupBar({ branchId, pending, result, error, onLookup }: { branchId: string; pending: boolean; result?: StockLookup; error?: string; onLookup: (code: string) => void }) {
+export function StockLookupBar({ pending, result, error, onLookup }: { pending: boolean; result?: StockLookup; error?: string; onLookup: (code: string) => void }) {
   const [code, setCode] = useState("")
   const submit = (event: FormEvent) => { event.preventDefault(); if (code.trim()) onLookup(code.trim()) }
   return <section className="mb-4 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)] backdrop-blur-sm">
@@ -18,7 +18,7 @@ export function StockLookupBar({ branchId, pending, result, error, onLookup }: {
         Tra cứu nhanh SKU / Barcode
         <input className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-xs text-slate-800 outline-none transition focus:border-[#16866f] focus:bg-white" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Nhập chính xác SKU hoặc quét mã vạch..." />
       </label>
-      <Button type="submit" disabled={!branchId || pending} className="h-10 gap-2 rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,134,111,0.25)] transition-all hover:-translate-y-0.5 hover:shadow active:scale-95">
+      <Button type="submit" disabled={pending} className="h-10 gap-2 rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,134,111,0.25)] transition-all hover:-translate-y-0.5 hover:shadow active:scale-95">
         <Search size={14} />{pending ? "Đang tìm..." : "Tra cứu"}
       </Button>
     </form>

@@ -40,8 +40,9 @@ const arabica = catalog.products.arabica
 const robusta = catalog.products.robusta
 
 /** Both the toolbar select and the document forms print warehouses as "name (code)". */
-const mainWarehouse = { label: `${branches.main.name} (${branches.main.code})`, code: branches.main.code }
-const q3Warehouse = { label: `${inventory.warehouse.name} (${inventory.warehouse.code})`, code: inventory.warehouse.code }
+const mainBranchLabel = `${branches.main.name} (${branches.main.code})`
+const mainWarehouse = { label: mainBranchLabel, scopeLabel: mainBranchLabel }
+const q3Warehouse = { label: `${inventory.warehouse.name} (${inventory.warehouse.code})`, scopeLabel: "Kho trung tâm / cách ly" }
 
 const docRow = (page: Page, code: string) => page.getByRole("row").filter({ hasText: code })
 const transferPath = /\/inventory\/api\/v1\/stock-transfers$/
@@ -63,10 +64,10 @@ async function createdCode(response: Response): Promise<string> {
 }
 
 /** Both toolbar selects are set explicitly: a reload resets them to their placeholders/defaults. */
-async function selectBranchAndWarehouse(page: Page, warehouse: { label: string; code: string }) {
+async function selectBranchAndWarehouse(page: Page, warehouse: { label: string }) {
   const branch = page.getByRole("combobox", { name: /^Chi nhánh/ })
   await expect(branch).toBeVisible()
-  await branch.selectOption({ label: mainWarehouse.label })
+  await branch.selectOption({ label: mainBranchLabel })
   const select = page.getByRole("combobox", { name: /^Kho thao tác/ })
   await expect(select).toBeVisible()
   await select.selectOption({ label: warehouse.label })
@@ -82,28 +83,15 @@ async function openInventory(page: Page, tab: string) {
 
 const selectTab = (page: Page, name: string) => page.getByRole("tab", { name }).click()
 
-/**
- * Select a warehouse in the toolbar. React Query keeps the balances of an already visited warehouse in its cache
- * (switching back to the main warehouse sends no new request), so `settled()` - not a response wait - is the sync
- * point: it waits for the refetch of a new warehouse and for the cached rows of an old one to be ready.
- */
-async function selectBalanceWarehouse(page: Page, warehouse: { label: string; code: string }) {
+/** Read the on-hand quantity for a SKU after the selected warehouse's table has loaded. */
+async function readBalance(page: Page, warehouse: { label: string; scopeLabel: string }, sku: string): Promise<number> {
+  await expect(page.getByRole("tab", { name: "Tồn kho", exact: true })).toHaveAttribute("aria-selected", "true")
+  await page.getByRole("combobox", { name: /^Chi nhánh/ }).selectOption({ label: warehouse.scopeLabel })
   await page.getByRole("combobox", { name: /^Kho thao tác/ }).selectOption({ label: warehouse.label })
   await settled(page)
-}
-
-/**
- * Read one SKU's on-hand ("Tồn") cell on the "Tồn theo kho" tab for the given warehouse. The row is matched by both
- * SKU and warehouse code so cached rows of the previously selected warehouse can never be read by mistake. A
- * warehouse with no balance row yet (Kho Quận 3 before the transfer is received) is a genuine zero, not a missing
- * element.
- */
-async function readBalance(page: Page, warehouse: { label: string; code: string }, sku: string): Promise<number> {
-  await expect(page.getByRole("tab", { name: "Tồn theo kho" })).toHaveAttribute("aria-selected", "true")
-  await selectBalanceWarehouse(page, warehouse)
-  const row = page.getByRole("row").filter({ hasText: sku }).filter({ hasText: warehouse.code })
-  const empty = page.getByText("Chưa có dữ liệu.", { exact: true })
-  await expect.poll(async () => (await row.count()) > 0 || (await empty.isVisible())).toBe(true)
+  const table = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "Tồn thực tế" }) })
+  await expect(table).toBeVisible()
+  const row = table.getByRole("row").filter({ hasText: sku })
   if ((await row.count()) === 0) return 0
   return parseQty(await row.first().getByRole("cell").nth(2).innerText())
 }
@@ -189,7 +177,7 @@ test("F05.2 Five Arabica are dispatched from the main warehouse and received in 
   let mainBefore = 0
   let q3Before = 0
   await step("Read the Arabica balance of both warehouses before the transfer", async () => {
-    await openInventory(page, "balances")
+    await openInventory(page, "stock")
     q3Before = await readBalance(page, q3Warehouse, arabica.sku)
     mainBefore = await readBalance(page, mainWarehouse, arabica.sku)
   })
@@ -253,7 +241,7 @@ test("F05.2 Five Arabica are dispatched from the main warehouse and received in 
   })
 
   await step("Balances by warehouse: the main lost five and Kho Quận 3 gained five", async () => {
-    await selectTab(page, "Tồn theo kho")
+    await selectTab(page, "Tồn kho")
     const q3After = await readBalance(page, q3Warehouse, arabica.sku)
     const mainAfter = await readBalance(page, mainWarehouse, arabica.sku)
     expect(mainAfter).toBe(mainBefore - TRANSFER_ARABICA_QTY)
@@ -269,7 +257,7 @@ test("F05.2 Five Arabica are dispatched from the main warehouse and received in 
 test("F05.3 A stocktake of the main warehouse counts Robusta one short and posts the adjustment", async ({ page, step }) => {
   let before = 0
   await step("Read the Robusta balance of the main warehouse before the stocktake", async () => {
-    await openInventory(page, "balances")
+    await openInventory(page, "stock")
     before = await readBalance(page, mainWarehouse, robusta.sku)
   })
   // One fewer than the quantity just read: 24 on a first run (25 - 1), always a real variance to post.
@@ -326,7 +314,7 @@ test("F05.3 A stocktake of the main warehouse counts Robusta one short and posts
     expect((await response).ok()).toBe(true)
     const reloaded = await reloadDocument(page, "Kiểm kho", code)
     await expect(reloaded).toContainText("Đã duyệt")
-    await selectTab(page, "Tồn theo kho")
+    await selectTab(page, "Tồn kho")
     const after = await readBalance(page, mainWarehouse, robusta.sku)
     expect(after).toBe(before - STOCKTAKE_SHORTFALL)
     expect(after).toBe(counted)

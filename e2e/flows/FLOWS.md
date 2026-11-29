@@ -102,7 +102,7 @@ the main warehouse is 35 afterwards**). Say so in your spec header.
 
 - F05.1 Create the warehouse "KHO-Q3 / Kho Quận 3" (kind: central warehouse); it is listed; the code field upper-cases.
 - F05.2 Transfer 5 Arabica from the main warehouse to Kho Quận 3: create, dispatch, receive; status labels move; the
-  stock of Arabica is 35 at the main and 5 in Kho Quận 3 (balances by warehouse tab).
+  stock of Arabica is 35 at the main and 5 in Kho Quận 3 (select each warehouse on the stock tab).
 - F05.3 Stocktake of the main warehouse: create, enter a counted number for Robusta of 24 (one fewer), approve; the
   stock of Robusta becomes 24 and the adjustment appears in the ledger. (Robusta is 24 afterwards.)
 

@@ -10,27 +10,28 @@ import { listActiveVariants } from "@/api/catalog/variants"
 import {
   approveStockReceipt, approveStocktake, cancelStockIssue, cancelStockReceipt, cancelStocktake, cancelStockTransfer,
   createStockIssue, createStockReceipt, createStocktake, createStockTransfer, createWarehouse,
-  dispatchStockTransfer, exportStock, getStockBySku, getStockIssue, getStockReceipt, getStockSummary, getStocktake, getStockTransfer, getWarehouse,
-  listLedgerEntries, listStockIssues, listStockLevels, listStockReceipts,
+  dispatchStockTransfer, getStockBySku, getStockIssue, getStockReceipt, getStockSummary, getStocktake, getStockTransfer, getWarehouse,
+  listLedgerEntries, listStockIssues, listStockReceipts,
   listStockMovements, listStocktakes, listStockThresholds, listStockTransfers, listWarehouses,
-  listWarehouseStocks, lookupStock, postStockIssue, postStockReceipt, receiveStockTransfer, reconcileStocks,
+  postStockIssue, postStockReceipt, receiveStockTransfer, reconcileStocks,
   recordStocktakeCounts, rejectStockReceipt, submitStockReceipt, updateWarehouse, upsertBranchStockThreshold, upsertStockThreshold,
-  type StockIssue, type StockLookup, type StockReceipt, type StockThreshold, type Stocktake, type StockTransfer, type Warehouse
+  type StockIssue, type StockReceipt, type StockThreshold, type Stocktake, type StockTransfer, type Warehouse
 } from "@/api/inventory/stock"
+import { exportWarehouseOverview, getWarehouseOverview, lookupWarehouseStock } from "@/api/inventory/warehouse-overview"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { DashboardHeader } from "@/shared/dashboard/DashboardHeader"
 import { SegmentedTabs } from "@/components/ui/micro-ux"
 import { InventoryForm, StocktakeCountForm, type InventoryFormMode, type InventorySubmitValue } from "./InventoryForms"
 import { DocumentTable, StockTable, WarehouseTable, tabs, type InventoryTab } from "./InventoryTables"
-import { BalanceTable, MovementTable, ReconciliationPanel, SkuStockModal, ThresholdForm, ThresholdTable, TransferReceiveForm } from "./InventoryAdvanced"
+import { MovementTable, ReconciliationPanel, SkuStockModal, ThresholdForm, ThresholdTable, TransferReceiveForm } from "./InventoryAdvanced"
 import { BranchThresholdModal, DocumentDetailModal, LedgerTable, StockLookupBar, WarehouseEditModal } from "./InventoryExtras"
 
 const modeForTab: Partial<Record<InventoryTab, InventoryFormMode>> = { receipts: "receipt", issues: "issue", transfers: "transfer", stocktakes: "stocktake", warehouses: "warehouse" }
 const createLabels: Partial<Record<InventoryTab, string>> = { receipts: "Tạo phiếu nhập", issues: "Tạo phiếu xuất", transfers: "Tạo phiếu chuyển", stocktakes: "Tạo phiếu kiểm", warehouses: "Thêm kho" }
+const UNASSIGNED_WAREHOUSE_SCOPE = "unassigned-warehouses"
 
 const DEMO_BRANCH_LIST = [
-  { id: "branch-q1", name: "Chi nhánh Quận 1 - Flagship", code: "CN-Q1" },
-  { id: "branch-tanbinh", name: "Kho Tổng Tân Bình", code: "KHO-TB" }
+  { id: "branch-q1", name: "Chi nhánh Quận 1 - Flagship", code: "CN-Q1" }
 ]
 
 const DEMO_WAREHOUSES: Warehouse[] = [
@@ -48,7 +49,7 @@ const DEMO_WAREHOUSES: Warehouse[] = [
   },
   {
     id: "wh-tanbinh",
-    branchId: "branch-tanbinh",
+    branchId: null,
     code: "KHO-TB",
     name: "Kho Tổng Phân Phối Tân Bình",
     kind: "CENTRAL",
@@ -90,7 +91,7 @@ const DEMO_STOCK_LEVELS: import("@/api/inventory/stock").StockLevel[] = [
     level: "ok"
   },
   {
-    branchId: "branch-tanbinh",
+    branchId: null,
     variantId: "var-03",
     name: "Bàn Phím Cơ Không Dây Tri-mode RGB",
     variantLabel: "White / Red Switch",
@@ -104,7 +105,7 @@ const DEMO_STOCK_LEVELS: import("@/api/inventory/stock").StockLevel[] = [
     level: "ok"
   },
   {
-    branchId: "branch-tanbinh",
+    branchId: null,
     variantId: "var-04",
     name: "Tai Nghe Chống Ồn Wireless ANC",
     variantLabel: "Bạc Titanium",
@@ -147,10 +148,12 @@ const DEMO_STOCK_SUMMARY = {
 export function InventoryPage() {
   const queryClient = useQueryClient()
   const isDemo = Boolean(useStoreAuth((state) => state.tokens?.isDemo))
-  const requestedTab = useRouterState({ select: (state) => new URLSearchParams(state.location.searchStr).get("tab") })
+  const routeTab = useRouterState({ select: (state) => new URLSearchParams(state.location.searchStr).get("tab") })
+  const requestedTab = routeTab === "balances" ? "stock" : routeTab
   const initialTab = tabs.some((item) => item.id === requestedTab) ? requestedTab as InventoryTab : "stock"
   const [tab, setTab] = useState<InventoryTab>(initialTab)
   const [branchId, setBranchId] = useState(isDemo ? "branch-q1" : "")
+  const [showUnassignedWarehouses, setShowUnassignedWarehouses] = useState(false)
   const [warehouseId, setWarehouseId] = useState(isDemo ? "wh-q1" : "")
   const [formMode, setFormMode] = useState<InventoryFormMode | null>(null)
   const [counting, setCounting] = useState<Stocktake | null>(null)
@@ -159,43 +162,75 @@ export function InventoryPage() {
   const [branchThresholdOpen, setBranchThresholdOpen] = useState(false)
   const [editingWarehouse, setEditingWarehouse] = useState<Warehouse | null>(null)
   const [selectedDocument, setSelectedDocument] = useState<StockReceipt | StockIssue | StockTransfer | Stocktake | null>(null)
-  const [lookupResult, setLookupResult] = useState<StockLookup>()
   const [reconciliation, setReconciliation] = useState<Awaited<ReturnType<typeof reconcileStocks>>>()
   const [selectedSku, setSelectedSku] = useState("")
   const [actionError, setActionError] = useState("")
   const [pendingId, setPendingId] = useState("")
 
   useEffect(() => {
-    if (requestedTab && tabs.some((item) => item.id === requestedTab)) setTab(requestedTab as InventoryTab)
-  }, [requestedTab])
+    if (requestedTab && tabs.some((item) => item.id === requestedTab)) {
+      setTab(requestedTab as InventoryTab)
+      setSelectedSku("")
+    }
+  }, [requestedTab, routeTab])
 
   const branches = useQuery({ queryKey: ["branches"], queryFn: listBranches, enabled: !isDemo })
   const branchList: Array<{ id: string; name: string; code: string }> = isDemo ? DEMO_BRANCH_LIST : (branches.data?.data ?? [])
   const selectedBranch = branchId || branchList[0]?.id || ""
-  
+  const isStockTab = tab === "stock"
+
   const warehouses = useQuery({ queryKey: ["inventory-warehouses"], queryFn: () => listWarehouses(), enabled: !isDemo })
   const warehouseList = isDemo ? DEMO_WAREHOUSES : warehouses.data ?? []
   const selectedWarehouse = warehouseId || warehouseList.find((item) => item.isDefault)?.id || warehouseList[0]?.id || ""
-  
-  const variants = useQuery({ queryKey: ["catalog-variants"], queryFn: listActiveVariants, enabled: !isDemo })
-  const stock = useQuery({ queryKey: ["inventory-stock", selectedBranch], queryFn: () => listStockLevels(selectedBranch || undefined), enabled: !isDemo })
-  const summary = useQuery({ queryKey: ["inventory-summary", selectedBranch], queryFn: () => getStockSummary(selectedBranch || undefined), enabled: !isDemo })
+  const activeWarehouses = warehouseList.filter((item) => item.status === "ACTIVE")
+  const unassignedWarehouses = activeWarehouses.filter((item) => item.branchId === null && (item.kind === "CENTRAL" || item.kind === "QUARANTINE"))
+  const isUnassignedScope = isStockTab && unassignedWarehouses.length > 0
+    && (showUnassignedWarehouses || (branches.isSuccess && !selectedBranch))
+  const overviewBranchId = isUnassignedScope ? null : selectedBranch
+  const overviewWarehouses = useQuery({
+    queryKey: ["inventory-warehouses", selectedBranch],
+    queryFn: () => listWarehouses(selectedBranch),
+    enabled: isStockTab && !isDemo && !isUnassignedScope && Boolean(selectedBranch)
+  })
+  const branchWarehouses = (isDemo ? DEMO_WAREHOUSES : overviewWarehouses.data ?? [])
+    .filter((item) => item.status === "ACTIVE" && item.kind === "BRANCH" && item.branchId === selectedBranch)
+  const stockWarehouseOptions = isUnassignedScope ? unassignedWarehouses : branchWarehouses
+  const stockWarehouse = stockWarehouseOptions.find((item) => item.id === warehouseId)
+    ?? stockWarehouseOptions.find((item) => item.isDefault)
+    ?? stockWarehouseOptions[0]
+  const selectedStockWarehouse = stockWarehouse?.id ?? ""
+  const stockScopeReady = Boolean(selectedStockWarehouse)
+  const stockWarehousesQuery = isUnassignedScope ? warehouses : overviewWarehouses
+  const stockScopeLoading = isStockTab && !isDemo && (
+    stockWarehousesQuery.isLoading || (!isUnassignedScope && branches.isLoading) || (!selectedBranch && warehouses.isLoading)
+  )
+
+  const variants = useQuery({ queryKey: ["catalog-variants"], queryFn: listActiveVariants, enabled: !isDemo && !isStockTab })
+  const stock = useQuery({
+    queryKey: ["inventory-stock", "warehouse-overview", overviewBranchId, selectedStockWarehouse],
+    queryFn: ({ signal }) => getWarehouseOverview(overviewBranchId, selectedStockWarehouse, signal),
+    enabled: isStockTab && stockScopeReady && !isDemo
+  })
+  const summary = useQuery({
+    queryKey: ["inventory-summary", selectedBranch],
+    queryFn: () => getStockSummary(selectedBranch || undefined),
+    enabled: !isDemo && !isStockTab
+  })
   const receipts = useQuery({ queryKey: ["stock-receipts", selectedWarehouse], queryFn: () => listStockReceipts(selectedWarehouse || undefined), enabled: tab === "receipts" && !isDemo })
   const issues = useQuery({ queryKey: ["stock-issues", selectedWarehouse], queryFn: () => listStockIssues(selectedWarehouse || undefined), enabled: tab === "issues" && !isDemo })
   const transfers = useQuery({ queryKey: ["stock-transfers", selectedWarehouse], queryFn: () => listStockTransfers(selectedWarehouse || undefined), enabled: tab === "transfers" && !isDemo })
   const stocktakes = useQuery({ queryKey: ["stocktakes", selectedWarehouse], queryFn: () => listStocktakes(selectedWarehouse || undefined), enabled: tab === "stocktakes" && !isDemo })
-  const balances = useQuery({ queryKey: ["warehouse-stocks", selectedWarehouse], queryFn: () => listWarehouseStocks(selectedWarehouse || undefined), enabled: tab === "balances" && !isDemo })
   const movements = useQuery({ queryKey: ["stock-movements", selectedWarehouse], queryFn: () => listStockMovements(selectedWarehouse || undefined), enabled: tab === "movements" && !isDemo })
   const ledger = useQuery({ queryKey: ["stock-ledger", selectedBranch], queryFn: () => listLedgerEntries({ branchId: selectedBranch || undefined }), enabled: tab === "ledger" && !isDemo })
   const thresholds = useQuery({ queryKey: ["stock-thresholds", selectedWarehouse], queryFn: () => listStockThresholds(selectedWarehouse || undefined), enabled: tab === "thresholds" && !isDemo })
-  const skuStock = useQuery({ queryKey: ["stock-by-sku", selectedSku], queryFn: () => getStockBySku(selectedSku), enabled: Boolean(selectedSku) && !isDemo })
+  const skuStock = useQuery({ queryKey: ["inventory-stock", "sku-details", selectedSku], queryFn: () => getStockBySku(selectedSku), enabled: isStockTab && stockScopeReady && Boolean(selectedSku) && !isDemo })
 
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["inventory-stock"] }), queryClient.invalidateQueries({ queryKey: ["inventory-summary"] }),
       queryClient.invalidateQueries({ queryKey: ["inventory-warehouses"] }), queryClient.invalidateQueries({ queryKey: ["stock-receipts"] }),
       queryClient.invalidateQueries({ queryKey: ["stock-issues"] }), queryClient.invalidateQueries({ queryKey: ["stock-transfers"] }),
-      queryClient.invalidateQueries({ queryKey: ["stocktakes"] }), queryClient.invalidateQueries({ queryKey: ["warehouse-stocks"] }),
+      queryClient.invalidateQueries({ queryKey: ["stocktakes"] }),
       queryClient.invalidateQueries({ queryKey: ["stock-movements"] }), queryClient.invalidateQueries({ queryKey: ["stock-ledger"] }), queryClient.invalidateQueries({ queryKey: ["stock-thresholds"] })
     ])
   }
@@ -222,7 +257,6 @@ export function InventoryPage() {
   const thresholdMutation = useMutation({ mutationFn: upsertStockThreshold, onSuccess: async () => { setThresholdForm(null); setActionError(""); await refresh() }, onError: (error) => setActionError(apiError(error)) })
   const branchThresholdMutation = useMutation({ mutationFn: upsertBranchStockThreshold, onSuccess: async () => { setBranchThresholdOpen(false); setActionError(""); await refresh() }, onError: (error) => setActionError(apiError(error)) })
   const warehouseMutation = useMutation({ mutationFn: (value: Partial<Pick<Warehouse, "name" | "kind" | "branchId" | "isDefault" | "address" | "status">>) => updateWarehouse(editingWarehouse!.id, value), onSuccess: async () => { setEditingWarehouse(null); setActionError(""); await refresh() }, onError: (error) => setActionError(apiError(error)) })
-  const lookupMutation = useMutation({ mutationFn: (code: string) => lookupStock(selectedBranch, code), onSuccess: (data) => { setLookupResult(data); setActionError("") }, onError: (error) => { setLookupResult(undefined); setActionError(apiError(error)) } })
   const receiveMutation = useMutation({ mutationFn: (value: Parameters<typeof receiveStockTransfer>[1]) => receiveStockTransfer(receiving!.id, value), onSuccess: async () => { setReceiving(null); setActionError(""); await refresh() }, onError: (error) => setActionError(apiError(error)) })
   const reconcileMutation = useMutation({ mutationFn: reconcileStocks, onSuccess: setReconciliation, onError: (error) => setActionError(apiError(error)) })
 
@@ -252,10 +286,20 @@ export function InventoryPage() {
     } catch (error) { setActionError(apiError(error)) } finally { setPendingId("") }
   }
 
-  const metrics = isDemo ? DEMO_STOCK_SUMMARY : summary.data ?? { onHand: 0, reserved: 0, available: 0, belowMinCount: 0, outOfStockCount: 0, skuCount: 0, stockValue: 0, branchId: null }
-  // while the summary is in flight there is no number yet: a placeholder, never a "0"
-  const summaryLoading = !isDemo && summary.isLoading
-  const loadingError = !isDemo && [branches, warehouses, variants, stock, summary].some((query) => query.isError)
+  const demoStock = isDemo ? DEMO_STOCK_LEVELS.filter((item) => item.branchId === overviewBranchId) : []
+  const demoMetrics = isStockTab ? {
+    onHand: demoStock.reduce((total, item) => total + item.onHand, 0),
+    reserved: demoStock.reduce((total, item) => total + item.reserved, 0),
+    available: demoStock.reduce((total, item) => total + item.available, 0),
+    belowMinCount: demoStock.filter((item) => item.level === "below_min").length,
+    outOfStockCount: demoStock.filter((item) => item.level === "out_of_stock").length
+  } : DEMO_STOCK_SUMMARY
+  const stockSummary = isStockTab ? stock.data?.summary : summary.data
+  const metrics = isDemo ? demoMetrics : stockSummary ?? { onHand: 0, reserved: 0, available: 0, belowMinCount: 0, outOfStockCount: 0 }
+  const summaryLoading = stockScopeLoading || (!isDemo && (isStockTab ? stock.isLoading : summary.isLoading))
+  const showMetrics = !isStockTab || summaryLoading || (stockScopeReady && (isDemo || Boolean(stockSummary)))
+  const viewQueries = isStockTab ? [warehouses, stockWarehousesQuery, stock] : [warehouses, variants, summary]
+  const loadingError = !isDemo && [branches, ...viewQueries].some((query) => query.isError)
   const docs = tab === "receipts" ? receipts.data ?? [] : tab === "issues" ? issues.data ?? [] : tab === "transfers" ? transfers.data ?? [] : stocktakes.data ?? []
 
   const editWarehouse = async (warehouse: Warehouse) => {
@@ -263,9 +307,11 @@ export function InventoryPage() {
     try { setEditingWarehouse(await getWarehouse(warehouse.id)) } catch (error) { setActionError(apiError(error)) }
   }
 
-  const downloadStock = async () => {
+  const downloadStock = () => {
+    if (!stock.data) return
     setActionError("")
-    try { downloadBlob(await exportStock(selectedBranch || undefined), `ton-kho-${new Date().toISOString().slice(0, 10)}.csv`) } catch (error) { setActionError(apiError(error)) }
+    const branchName = isUnassignedScope ? "" : branchList.find((item) => item.id === selectedBranch)?.name ?? selectedBranch
+    try { downloadBlob(exportWarehouseOverview(branchName, stock.data.rows), `ton-kho-${new Date().toISOString().slice(0, 10)}.csv`) } catch (error) { setActionError(apiError(error)) }
   }
 
   return <main className="mx-auto max-w-[1520px] py-7">
@@ -274,7 +320,7 @@ export function InventoryPage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#16866f]/20 bg-[#e6f5ee]/40 px-4 py-3 text-xs text-[#163d36]">
         <span className="flex items-center gap-2">
           <Sparkles size={16} className="text-[#16866f]" />
-          <span>Đang hiển thị dữ liệu tồn kho đa điểm thực tế (Chi nhánh Q1 & Kho Tân Bình). Chuyển chi nhánh hoặc kho để xem hạn mức tồn & khả dụng.</span>
+          <span>Đang hiển thị dữ liệu minh họa cho Chi nhánh Quận 1 và Kho Tổng Tân Bình.</span>
         </span>
         <span className="rounded-md bg-[#16866f]/10 px-2.5 py-1 font-semibold text-[#16866f]">Trải nghiệm Demo</span>
       </div>
@@ -285,7 +331,7 @@ export function InventoryPage() {
       <SegmentedTabs
         tabs={tabs.map((t) => ({ value: t.id, label: t.label }))}
         value={tab}
-        onChange={(next) => setTab(next)}
+        onChange={(next) => { setTab(next); setSelectedSku("") }}
         ariaLabel="Phân hệ quản lý kho"
       />
     </div>
@@ -296,8 +342,13 @@ export function InventoryPage() {
           Chi nhánh
           <div className="mt-1 flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 focus-within:border-[#16866f] focus-within:bg-white">
             <select
-              value={selectedBranch}
-              onChange={(event) => setBranchId(event.target.value)}
+              value={isUnassignedScope ? UNASSIGNED_WAREHOUSE_SCOPE : selectedBranch}
+              onChange={(event) => {
+                const value = event.target.value
+                setShowUnassignedWarehouses(value === UNASSIGNED_WAREHOUSE_SCOPE)
+                if (value !== UNASSIGNED_WAREHOUSE_SCOPE) setBranchId(value)
+                setSelectedSku("")
+              }}
               className="min-w-48 bg-transparent text-xs font-semibold text-[#163d36] outline-none"
             >
               <option value="">{!isDemo && branches.isLoading ? "Đang tải chi nhánh..." : "Chọn chi nhánh"}</option>
@@ -306,6 +357,7 @@ export function InventoryPage() {
                   {item.name} ({item.code})
                 </option>
               ))}
+              {isStockTab && unassignedWarehouses.length > 0 && <option value={UNASSIGNED_WAREHOUSE_SCOPE}>Kho trung tâm / cách ly</option>}
             </select>
           </div>
         </label>
@@ -313,18 +365,17 @@ export function InventoryPage() {
           Kho thao tác
           <div className="mt-1 flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 focus-within:border-[#16866f] focus-within:bg-white">
             <select
-              value={selectedWarehouse}
-              onChange={(event) => setWarehouseId(event.target.value)}
+              value={isStockTab ? selectedStockWarehouse : selectedWarehouse}
+              disabled={isStockTab && stockWarehouseOptions.length === 0}
+              onChange={(event) => { setWarehouseId(event.target.value); setSelectedSku("") }}
               className="min-w-48 bg-transparent text-xs font-semibold text-[#163d36] outline-none"
             >
-              <option value="">{!isDemo && warehouses.isLoading ? "Đang tải kho..." : "Chọn kho"}</option>
-              {warehouseList
-                .filter((item) => item.status === "ACTIVE")
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} ({item.code})
-                  </option>
-                ))}
+              <option value="" disabled={isStockTab}>{!isDemo && (isStockTab ? stockWarehousesQuery.isLoading : warehouses.isLoading) ? "Đang tải kho..." : "Chọn kho"}</option>
+              {(isStockTab ? stockWarehouseOptions : activeWarehouses).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} ({item.code})
+                </option>
+              ))}
             </select>
           </div>
         </label>
@@ -334,7 +385,7 @@ export function InventoryPage() {
           <Button
             variant="outline"
             onClick={downloadStock}
-            disabled={isDemo || !selectedBranch}
+            disabled={isDemo || !stock.data}
             className="shadow-2xs gap-2 rounded-xl border-slate-200/90 text-xs hover:bg-slate-50"
           >
             <Download size={15} /> Xuất tồn kho
@@ -358,18 +409,25 @@ export function InventoryPage() {
       </div>
     </div>
 
-    <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    {showMetrics && <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <Metric label="Tồn thực tế" value={metrics.onHand} icon={Boxes} loading={summaryLoading} />
       <Metric label="Đang giữ cho đơn" value={metrics.reserved} icon={PackageCheck} loading={summaryLoading} />
       <Metric label="Tồn khả dụng" value={metrics.available} icon={ArrowDownToLine} loading={summaryLoading} />
       <Metric label="Sản phẩm cần chú ý" value={metrics.belowMinCount + metrics.outOfStockCount} icon={AlertTriangle} warning loading={summaryLoading} />
-    </div>
+    </div>}
 
     {loadingError && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">Không thể tải đầy đủ dữ liệu từ KrakenD.</p>}
     {actionError && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{actionError}</p>}
 
-    {tab === "stock" && <><StockLookupBar branchId={selectedBranch} pending={lookupMutation.isPending} result={lookupResult} error={lookupMutation.isError ? actionError : ""} onLookup={(code) => lookupMutation.mutate(code)} /><StockTable rows={isDemo ? DEMO_STOCK_LEVELS : stock.data?.data ?? []} loading={stock.isLoading} /></>}
-    {tab === "balances" && <BalanceTable rows={balances.data?.data ?? []} variants={variants.data ?? []} onSelect={setSelectedSku} />}
+    {isStockTab && !stockScopeLoading && !stockScopeReady && !loadingError && (
+      <p role="status" className="rounded-2xl border border-slate-200 bg-white px-5 py-6 text-sm text-slate-600">
+        {selectedBranch ? "Chi nhánh này chưa có kho đang hoạt động." : "Không có chi nhánh để xem tồn kho."}
+      </p>
+    )}
+    {isStockTab && stockScopeReady && <>
+      {!isDemo && <InventoryStockLookup key={`${overviewBranchId}:${selectedStockWarehouse}`} branchId={overviewBranchId} warehouseId={selectedStockWarehouse} />}
+      <StockTable rows={isDemo ? demoStock : stock.data?.rows ?? []} loading={stock.isLoading} onSelectSku={isDemo ? undefined : setSelectedSku} />
+    </>}
     {tab === "ledger" && <LedgerTable rows={ledger.data?.data ?? []} variants={variants.data ?? []} branches={branches.data?.data ?? []} />}
     {tab === "movements" && <MovementTable rows={movements.data?.data ?? []} variants={variants.data ?? []} warehouses={warehouseList} />}
     {tab === "thresholds" && <><div className="mb-3 flex justify-end gap-2"><Button variant="outline" onClick={() => setBranchThresholdOpen(true)} disabled={isDemo} className="gap-2"><Plus size={16} />Theo chi nhánh</Button><Button onClick={() => setThresholdForm("new")} disabled={isDemo} className="gap-2 bg-[#16866f] text-white"><Plus size={16} />Theo kho</Button></div><ThresholdTable rows={thresholds.data ?? []} variants={variants.data ?? []} warehouses={warehouseList} onEdit={setThresholdForm} /></>}
@@ -384,8 +442,25 @@ export function InventoryPage() {
     {branchThresholdOpen && <BranchThresholdModal branches={branches.data?.data ?? []} variants={variants.data ?? []} pending={branchThresholdMutation.isPending} error={branchThresholdMutation.isError ? actionError : ""} onClose={() => setBranchThresholdOpen(false)} onSubmit={(value) => branchThresholdMutation.mutate(value)} />}
     {editingWarehouse && <WarehouseEditModal warehouse={editingWarehouse} branches={branches.data?.data ?? []} pending={warehouseMutation.isPending} error={warehouseMutation.isError ? actionError : ""} onClose={() => setEditingWarehouse(null)} onSubmit={(value) => warehouseMutation.mutate(value)} />}
     {selectedDocument && <DocumentDetailModal document={selectedDocument} warehouses={warehouses.data ?? []} variants={variants.data ?? []} onClose={() => setSelectedDocument(null)} />}
-    {selectedSku && <SkuStockModal data={skuStock.data} onClose={() => setSelectedSku("")} />}
+    {isStockTab && stockScopeReady && selectedSku && <SkuStockModal
+      data={skuStock.data}
+      selectedWarehouseId={selectedStockWarehouse}
+      selectedWarehouseName={stockWarehouse?.name}
+      loading={skuStock.isLoading}
+      error={skuStock.isError ? apiError(skuStock.error) : undefined}
+      onClose={() => setSelectedSku("")}
+    />}
   </main>
+}
+
+function InventoryStockLookup({ branchId, warehouseId }: { branchId: string | null; warehouseId: string }) {
+  const lookup = useMutation({ mutationFn: (code: string) => lookupWarehouseStock(branchId, warehouseId, code) })
+  return <StockLookupBar
+    pending={lookup.isPending}
+    result={lookup.data}
+    error={lookup.isError ? apiError(lookup.error) : ""}
+    onLookup={lookup.mutate}
+  />
 }
 
 function Metric({
