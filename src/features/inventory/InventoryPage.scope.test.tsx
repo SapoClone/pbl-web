@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { AxiosError, type AxiosResponse } from "axios"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { gatewayClient } from "@/api/axios"
 import { listActiveVariants, type CatalogVariant } from "@/api/catalog/variants"
@@ -44,7 +43,7 @@ describe("Tổng quan tồn kho", () => {
   })
   afterEach(cleanup)
 
-  it("uses the selected warehouse for balances, metrics, lookup and CSV and opens cross-warehouse SKU details", async () => {
+  it("uses the selected warehouse for balances, metrics and CSV and opens cross-warehouse SKU details", async () => {
     vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), branch("B"), branch("C")] })
     vi.mocked(listActiveVariants).mockResolvedValue([])
 
@@ -66,7 +65,7 @@ describe("Tổng quan tồn kho", () => {
     }
     const get = vi.mocked(gatewayClient.get)
     get.mockImplementation(async (url, config) => {
-      const { branchId, warehouseId, code, skuId, ids, page = 1, limit = 100 } = config?.params ?? {}
+      const { branchId, warehouseId, skuId, ids, page = 1, limit = 100 } = config?.params ?? {}
       if (url.endsWith("/warehouses")) {
         return { data: branchId ? warehouses.filter((row) => row.branchId === branchId) : warehouses }
       }
@@ -95,12 +94,6 @@ describe("Tổng quan tồn kho", () => {
         const rows = ids.split(",").map((id) => variants.get(id)).filter(Boolean)
         return { data: { data: rows.slice(0, limit), pagination: { currentPage: 1, totalPages: 1, totalRecords: rows.length } } }
       }
-      if (url.endsWith("/stock/lookup") && branchId === "A" && code === "SKU1") {
-        return { data: {
-          variantId: "sku1", sku: "SKU1", name: "Kết quả tra cứu", barcode: null, variantLabel: null, price: 10,
-          onHand: 34, reserved: 2, available: 32
-        } }
-      }
       throw new Error(`Request outside the stock overview: ${url}`)
     })
 
@@ -120,9 +113,29 @@ describe("Tổng quan tồn kho", () => {
     expect(await within(onHandMetric).findByText("129")).toBeVisible()
     const attentionMetric = screen.getByText("Sản phẩm cần chú ý").closest("section")!
     expect(within(attentionMetric).getByText("1")).toBeVisible()
+    const inTransitMetric = screen.getByText("Hàng đang chuyển", { selector: "p" }).closest("section")!
+    expect(within(inTransitMetric).getByText("6")).toBeVisible()
+    const stockValueMetric = screen.getByText("Tổng giá trị tồn", { selector: "p" }).closest("section")!
+    expect(within(stockValueMetric).getByText(/1\.911\s*₫/)).toBeVisible()
     const updatedMainRow = screen.getByText("Sản phẩm chung").closest("tr")!
     expect(within(updatedMainRow).getByRole("cell", { name: "23" })).toBeVisible()
-    fireEvent.click(within(updatedMainRow).getByRole("button", { name: "Sản phẩm chung" }))
+    expect(within(updatedMainRow).getByRole("cell", { name: "6" })).toBeVisible()
+    expect(within(updatedMainRow).getByRole("cell", { name: /37\s*₫/ })).toBeVisible()
+    expect(within(updatedMainRow).getByRole("cell", { name: /851\s*₫/ })).toBeVisible()
+    const tableSearch = screen.getByRole("textbox", { name: /Tìm trong bảng tồn kho/ })
+    fireEvent.change(tableSearch, { target: { value: "SKU-LAST" } })
+    expect(await screen.findByText("Sản phẩm trang hai")).toBeVisible()
+    expect(screen.queryByText("Sản phẩm chung")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Xóa từ khóa tìm kiếm" }))
+    expect(await screen.findByText("Sản phẩm chung")).toBeVisible()
+    const levelFilter = screen.getByRole("combobox", { name: "Trạng thái" })
+    expect(within(screen.getByRole("combobox", { name: "Sắp xếp theo" })).getByRole("option", { name: "Giá vốn BQ" })).toBeVisible()
+    fireEvent.change(levelFilter, { target: { value: "out_of_stock" } })
+    expect(await screen.findByText("Sản phẩm chỉ có định mức")).toBeVisible()
+    expect(screen.queryByText("Sản phẩm chung")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Xóa bộ lọc" }))
+    expect(await screen.findByText("Sản phẩm chung")).toBeVisible()
+    fireEvent.click(within(screen.getByText("Sản phẩm chung").closest("tr")!).getByRole("button", { name: "Sản phẩm chung" }))
     const detail = await screen.findByRole("dialog", { name: "Chi tiết tồn kho theo SKU" })
     const detailHeading = await within(detail).findByRole("heading", { name: "Kho đang chọn · A2" })
     const selectedWarehouseDetail = within(detailHeading.closest("section")!)
@@ -137,22 +150,14 @@ describe("Tổng quan tồn kho", () => {
     fireEvent.click(within(detail).getByRole("button", { name: "Đóng" }))
     expect(screen.queryByRole("dialog", { name: "Chi tiết tồn kho theo SKU" })).toBeNull()
     const thresholdRow = screen.getByText("Sản phẩm chỉ có định mức").closest("tr")!
-    expect(within(thresholdRow).getByRole("cell", { name: "Tối thiểu 5" })).toBeVisible()
+    expect(within(thresholdRow).getByRole("cell", { name: /Tối thiểu 5.*Tối đa —/ })).toBeVisible()
+    expect(within(thresholdRow).getByText("Hết hàng")).toBeVisible()
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stocks", withParams({ warehouseId: "A2", page: 1, limit: 100 }))
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stocks", withParams({ warehouseId: "A2", page: 2, limit: 100 }))
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-thresholds", withParams({ warehouseId: "A2" }))
     const metadataCalls = get.mock.calls.filter(([url]) => url === "/catalog/api/v1/variants")
     expect(metadataCalls.every(([, config]) => config?.params.limit === 100 && config.params.ids.split(",").length <= 100)).toBe(true)
     expect(metadataCalls.flatMap(([, config]) => config?.params.ids.split(","))).toEqual(expect.arrayContaining(["sku1", "sku2", "sku3"]))
-
-    fireEvent.change(screen.getByRole("textbox", { name: /Tra cứu nhanh/ }), { target: { value: "SKU1" } })
-    fireEvent.click(screen.getByRole("button", { name: "Tra cứu" }))
-    const lookup = (await screen.findByText("Kết quả tra cứu")).closest("section")!
-    const quantity = within(lookup).getByText("Tồn thực tế").parentElement!
-    expect(within(quantity).getByText("23")).toBeVisible()
-    expect(within(quantity).queryByText("34")).toBeNull()
-    expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock/lookup", withParams({ branchId: "A", code: "SKU1" }))
-    expect(get).toHaveBeenCalledWith("/inventory/api/v1/stocks", withParams({ warehouseId: "A2", skuId: "sku1" }))
 
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined)
     const csvUrl = vi.spyOn(URL, "createObjectURL")
@@ -174,7 +179,6 @@ describe("Tổng quan tồn kho", () => {
     await screen.findByRole("cell", { name: "Sản phẩm B1" })
     expect(screen.getByRole("combobox", { name: /Kho thao tác/ })).toHaveValue("B1")
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/warehouses", withParams({ branchId: "B" }))
-    expect(screen.queryByText("Kết quả tra cứu")).toBeNull()
     expect(screen.queryByText("Sản phẩm chung")).toBeNull()
 
     const beforeBranchC = get.mock.calls.length
@@ -197,11 +201,10 @@ describe("Tổng quan tồn kho", () => {
       { ...warehouse("QUARANTINE1", "", false), branchId: null, kind: "QUARANTINE", name: "Kho cách ly chính" }
     ]
     const item = variant("sku1", "SKU1", "Sản phẩm thử nghiệm")
-    const barcodeValue = "8938505974192"
     const quantities: Record<string, number> = { A1: 11, CENTRAL1: 22, QUARANTINE1: 33 }
     const get = vi.mocked(gatewayClient.get)
     get.mockImplementation(async (url, config) => {
-      const { branchId, warehouseId, sku, barcode } = config?.params ?? {}
+      const { branchId, warehouseId } = config?.params ?? {}
       if (url.endsWith("/warehouses")) return { data: branchId ? warehouses.filter((row) => row.branchId === branchId) : warehouses }
       if (url.endsWith("/stocks") && warehouseId && quantities[warehouseId]) return { data: {
         data: [balance(warehouseId, item.variantId, quantities[warehouseId], 1)],
@@ -209,13 +212,6 @@ describe("Tổng quan tồn kho", () => {
       } }
       if (url.endsWith("/stock-thresholds")) return { data: [] }
       if (url.endsWith("/variants")) return { data: { data: [item], pagination: { currentPage: 1, totalPages: 1, totalRecords: 1 } } }
-      if (url === "/catalog/api/v1/products/lookup") {
-        if (sku === barcodeValue) throw new AxiosError("Not found", "404", undefined, undefined, { status: 404 } as AxiosResponse)
-        if (barcode === barcodeValue) return { data: {
-          variant: { id: item.variantId, skuCode: item.skuCode, barcode, name: item.name, basePrice: 10, status: "ACTIVE" },
-          product: { id: item.productId, name: "Kết quả mã vạch", status: "ACTIVE" }
-        } }
-      }
       throw new Error(`Request outside the merged stock tab: ${url}`)
     })
 
@@ -241,14 +237,5 @@ describe("Tổng quan tồn kho", () => {
     expect(await screen.findByRole("cell", { name: "33" })).toBeVisible()
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stocks", withParams({ warehouseId: "QUARANTINE1" }))
 
-    fireEvent.change(screen.getByRole("textbox", { name: /Tra cứu nhanh/ }), { target: { value: barcodeValue } })
-    fireEvent.click(screen.getByRole("button", { name: "Tra cứu" }))
-    const lookup = (await screen.findByText("Kết quả mã vạch")).closest("section")!
-    const quantity = within(lookup).getByText("Tồn thực tế").parentElement!
-    expect(within(quantity).getByText("33")).toBeVisible()
-    expect(get).toHaveBeenCalledWith("/catalog/api/v1/products/lookup", withParams({ sku: barcodeValue }))
-    expect(get).toHaveBeenCalledWith("/catalog/api/v1/products/lookup", withParams({ barcode: barcodeValue }))
-    expect(get).toHaveBeenCalledWith("/inventory/api/v1/stocks", withParams({ warehouseId: "QUARANTINE1", skuId: item.variantId }))
-    expect(get.mock.calls.some(([url]) => url.endsWith("/stock/lookup"))).toBe(false)
   })
 })

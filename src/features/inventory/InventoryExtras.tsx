@@ -1,40 +1,13 @@
-import { useState, type FormEvent } from "react"
-import { Search, X } from "lucide-react"
+import { useState } from "react"
+import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CatalogVariant } from "@/api/catalog/variants"
 import type { Branch } from "@/api/platform/branches"
-import type { LedgerEntry, StockIssue, StockLookup, StockReceipt, Stocktake, StockTransfer, Warehouse } from "@/api/inventory/stock"
+import type { LedgerEntry, StockIssue, StockReceipt, Stocktake, StockTransfer, Warehouse } from "@/api/inventory/stock"
 
 const qty = (value: string | number | null | undefined) => Number(value ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 3 })
 const date = (value?: string | null) => value ? new Date(value).toLocaleString("vi-VN") : "—"
 const inputClass = "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#16866f]"
-
-export function StockLookupBar({ pending, result, error, onLookup }: { pending: boolean; result?: StockLookup; error?: string; onLookup: (code: string) => void }) {
-  const [code, setCode] = useState("")
-  const submit = (event: FormEvent) => { event.preventDefault(); if (code.trim()) onLookup(code.trim()) }
-  return <section className="mb-4 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)] backdrop-blur-sm">
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-      <label className="min-w-64 flex-1 text-xs font-semibold text-slate-700">
-        Tra cứu nhanh SKU / Barcode
-        <input className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-xs text-slate-800 outline-none transition focus:border-[#16866f] focus:bg-white" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Nhập chính xác SKU hoặc quét mã vạch..." />
-      </label>
-      <Button type="submit" disabled={pending} className="h-10 gap-2 rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,134,111,0.25)] transition-all hover:-translate-y-0.5 hover:shadow active:scale-95">
-        <Search size={14} />{pending ? "Đang tìm..." : "Tra cứu"}
-      </Button>
-    </form>
-    {error && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-600">{error}</p>}
-    {result && (
-      <div className="mt-4 grid gap-3 rounded-xl border border-emerald-200/70 bg-[#e6f5ee]/40 p-4 text-xs sm:grid-cols-3 lg:grid-cols-6">
-        <Info label="Sản phẩm" value={result.name} />
-        <Info label="SKU" value={result.sku} />
-        <Info label="Barcode" value={result.barcode ?? "—"} />
-        <Info label="Tồn thực tế" value={qty(result.onHand)} />
-        <Info label="Đang giữ" value={qty(result.reserved)} />
-        <Info label="Khả dụng" value={qty(result.available)} />
-      </div>
-    )}
-  </section>
-}
 
 export function LedgerTable({ rows, variants, branches }: { rows: LedgerEntry[]; variants: CatalogVariant[]; branches: Branch[] }) {
   const variantNames = new Map(variants.map((item) => [item.variantId, `${item.name} (${item.skuCode})`]))

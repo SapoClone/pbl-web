@@ -1,6 +1,5 @@
-import { isAxiosError } from "axios"
-import { listProductVariants, lookupCatalogProduct, type CatalogVariantRow } from "@/api/catalog/products"
-import { listStockThresholds, listWarehouseStocks, lookupStock, type StockLevel, type StockLookup, type StockSummary } from "./stock"
+import { listProductVariants, type CatalogVariantRow } from "@/api/catalog/products"
+import { listStockThresholds, listWarehouseStocks, type StockLevel, type StockSummary } from "./stock"
 
 const CATALOG_BATCH_SIZE = 100
 
@@ -40,11 +39,12 @@ export async function getWarehouseOverview(
   const variants = await readVariants(skuIds, signal)
   const rows: StockLevel[] = []
   const summary: StockSummary = {
-    branchId, skuCount: skuIds.length, onHand: 0, reserved: 0, available: 0, belowMinCount: 0, outOfStockCount: 0, stockValue: 0
+    branchId, skuCount: skuIds.length, onHand: 0, reserved: 0, available: 0, inTransit: 0, belowMinCount: 0, outOfStockCount: 0, stockValue: 0
   }
   let onHandMillis = 0
   let reservedMillis = 0
   let availableMillis = 0
+  let inTransitMillis = 0
 
   for (const skuId of skuIds) {
     const balance = balances.get(skuId)
@@ -61,11 +61,16 @@ export async function getWarehouseOverview(
     rows.push({
       branchId, variantId: skuId, sku: variant?.skuCode ?? null, name: variant?.name ?? null,
       variantLabel: variant?.label ?? null, barcode: variant?.barcode ?? null,
-      onHand, reserved, available, minQuantity, maxQuantity, level
+      onHand, reserved, available,
+      inTransit: Number(balance?.inTransitQty ?? 0),
+      avgUnitCost: balance?.avgUnitCost ?? 0,
+      valuationAmount: balance?.valuationAmount ?? 0,
+      minQuantity, maxQuantity, level
     })
     onHandMillis += Math.round(onHand * 1000)
     reservedMillis += Math.round(reserved * 1000)
     availableMillis += Math.round(available * 1000)
+    inTransitMillis += Math.round(Number(balance?.inTransitQty ?? 0) * 1000)
     summary.stockValue += balance?.valuationAmount ?? 0
     if (level === "below_min") summary.belowMinCount++
     if (level === "out_of_stock") summary.outOfStockCount++
@@ -74,38 +79,16 @@ export async function getWarehouseOverview(
   summary.onHand = onHandMillis / 1000
   summary.reserved = reservedMillis / 1000
   summary.available = availableMillis / 1000
+  summary.inTransit = inTransitMillis / 1000
   rows.sort((left, right) => (left.name ?? "").localeCompare(right.name ?? "", "vi") || left.variantId.localeCompare(right.variantId))
   return { rows, summary }
 }
 
-async function lookupWarehouseProduct(code: string) {
-  const { product, variant } = await lookupCatalogProduct({ sku: code }).catch((error: unknown) => {
-    const status = isAxiosError(error) ? error.response?.status : undefined
-    if (status !== 404 && status !== 400) throw error
-    return lookupCatalogProduct({ barcode: code })
-  })
-  return {
-    variantId: variant.id, sku: variant.skuCode, barcode: variant.barcode,
-    name: product.name, variantLabel: variant.name !== product.name ? variant.name : null, price: variant.basePrice
-  }
-}
-
-export async function lookupWarehouseStock(branchId: string | null, warehouseId: string, code: string): Promise<StockLookup> {
-  const product = branchId ? await lookupStock(branchId, code) : await lookupWarehouseProduct(code)
-  const { data: [balance] } = await listWarehouseStocks(warehouseId, { skuId: product.variantId })
-  return {
-    ...product,
-    onHand: Number(balance?.onHandQty ?? 0),
-    reserved: Number(balance?.reservedQty ?? 0),
-    available: Number(balance?.availableQty ?? 0)
-  }
-}
-
 const csvColumns = [
-  "branchId", "branchName", "variantId", "sku", "name", "barcode", "onHand", "reserved", "available", "minQuantity", "maxQuantity", "level"
+  "branchId", "branchName", "variantId", "sku", "name", "barcode", "onHand", "reserved", "available", "inTransit", "avgUnitCost", "valuationAmount", "minQuantity", "maxQuantity", "level"
 ] as const
 
-function quoteCsvCell(value: string | number | null) {
+function quoteCsvCell(value: string | number | null | undefined) {
   const text = String(value ?? "")
   const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
   return `"${safeText.replace(/"/g, '""')}"`

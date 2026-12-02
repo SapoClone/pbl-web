@@ -1,7 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton"
 import { useEffect, useState } from "react"
 import axios from "axios"
-import { AlertTriangle, ArrowDownToLine, Boxes, Download, Plus, PackageCheck, Sparkles } from "lucide-react"
+import { AlertTriangle, ArrowDownToLine, Banknote, Boxes, Download, Plus, PackageCheck, Sparkles, Truck } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouterState } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
@@ -17,14 +17,14 @@ import {
   recordStocktakeCounts, rejectStockReceipt, submitStockReceipt, updateWarehouse, upsertBranchStockThreshold, upsertStockThreshold,
   type StockIssue, type StockReceipt, type StockThreshold, type Stocktake, type StockTransfer, type Warehouse
 } from "@/api/inventory/stock"
-import { exportWarehouseOverview, getWarehouseOverview, lookupWarehouseStock } from "@/api/inventory/warehouse-overview"
+import { exportWarehouseOverview, getWarehouseOverview } from "@/api/inventory/warehouse-overview"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { DashboardHeader } from "@/shared/dashboard/DashboardHeader"
 import { SegmentedTabs } from "@/components/ui/micro-ux"
 import { InventoryForm, StocktakeCountForm, type InventoryFormMode, type InventorySubmitValue } from "./InventoryForms"
 import { DocumentTable, StockTable, WarehouseTable, tabs, type InventoryTab } from "./InventoryTables"
 import { MovementTable, ReconciliationPanel, SkuStockModal, ThresholdForm, ThresholdTable, TransferReceiveForm } from "./InventoryAdvanced"
-import { BranchThresholdModal, DocumentDetailModal, LedgerTable, StockLookupBar, WarehouseEditModal } from "./InventoryExtras"
+import { BranchThresholdModal, DocumentDetailModal, LedgerTable, WarehouseEditModal } from "./InventoryExtras"
 
 const modeForTab: Partial<Record<InventoryTab, InventoryFormMode>> = { receipts: "receipt", issues: "issue", transfers: "transfer", stocktakes: "stocktake", warehouses: "warehouse" }
 const createLabels: Partial<Record<InventoryTab, string>> = { receipts: "Tạo phiếu nhập", issues: "Tạo phiếu xuất", transfers: "Tạo phiếu chuyển", stocktakes: "Tạo phiếu kiểm", warehouses: "Thêm kho" }
@@ -72,6 +72,9 @@ const DEMO_STOCK_LEVELS: import("@/api/inventory/stock").StockLevel[] = [
     onHand: 120,
     reserved: 15,
     available: 105,
+    inTransit: 20,
+    avgUnitCost: 650000,
+    valuationAmount: 78000000,
     minQuantity: 20,
     maxQuantity: null,
     level: "ok"
@@ -86,6 +89,9 @@ const DEMO_STOCK_LEVELS: import("@/api/inventory/stock").StockLevel[] = [
     onHand: 85,
     reserved: 8,
     available: 77,
+    inTransit: 10,
+    avgUnitCost: 850000,
+    valuationAmount: 72250000,
     minQuantity: 15,
     maxQuantity: null,
     level: "ok"
@@ -100,6 +106,9 @@ const DEMO_STOCK_LEVELS: import("@/api/inventory/stock").StockLevel[] = [
     onHand: 42,
     reserved: 5,
     available: 37,
+    inTransit: 12,
+    avgUnitCost: 1200000,
+    valuationAmount: 50400000,
     minQuantity: 10,
     maxQuantity: null,
     level: "ok"
@@ -114,6 +123,9 @@ const DEMO_STOCK_LEVELS: import("@/api/inventory/stock").StockLevel[] = [
     onHand: 6,
     reserved: 4,
     available: 2,
+    inTransit: 8,
+    avgUnitCost: 2100000,
+    valuationAmount: 12600000,
     minQuantity: 10,
     maxQuantity: null,
     level: "below_min"
@@ -128,6 +140,9 @@ const DEMO_STOCK_LEVELS: import("@/api/inventory/stock").StockLevel[] = [
     onHand: 0,
     reserved: 0,
     available: 0,
+    inTransit: 0,
+    avgUnitCost: 320000,
+    valuationAmount: 0,
     minQuantity: 15,
     maxQuantity: null,
     level: "out_of_stock"
@@ -138,6 +153,7 @@ const DEMO_STOCK_SUMMARY = {
   onHand: 253,
   reserved: 32,
   available: 221,
+  inTransit: 30,
   belowMinCount: 1,
   outOfStockCount: 1,
   skuCount: 5,
@@ -291,11 +307,13 @@ export function InventoryPage() {
     onHand: demoStock.reduce((total, item) => total + item.onHand, 0),
     reserved: demoStock.reduce((total, item) => total + item.reserved, 0),
     available: demoStock.reduce((total, item) => total + item.available, 0),
+    inTransit: demoStock.reduce((total, item) => total + (item.inTransit ?? 0), 0),
     belowMinCount: demoStock.filter((item) => item.level === "below_min").length,
-    outOfStockCount: demoStock.filter((item) => item.level === "out_of_stock").length
+    outOfStockCount: demoStock.filter((item) => item.level === "out_of_stock").length,
+    stockValue: demoStock.reduce((total, item) => total + (item.valuationAmount ?? 0), 0)
   } : DEMO_STOCK_SUMMARY
   const stockSummary = isStockTab ? stock.data?.summary : summary.data
-  const metrics = isDemo ? demoMetrics : stockSummary ?? { onHand: 0, reserved: 0, available: 0, belowMinCount: 0, outOfStockCount: 0 }
+  const metrics = isDemo ? demoMetrics : stockSummary ?? { onHand: 0, reserved: 0, available: 0, inTransit: 0, belowMinCount: 0, outOfStockCount: 0, stockValue: 0 }
   const summaryLoading = stockScopeLoading || (!isDemo && (isStockTab ? stock.isLoading : summary.isLoading))
   const showMetrics = !isStockTab || summaryLoading || (stockScopeReady && (isDemo || Boolean(stockSummary)))
   const viewQueries = isStockTab ? [warehouses, stockWarehousesQuery, stock] : [warehouses, variants, summary]
@@ -409,10 +427,12 @@ export function InventoryPage() {
       </div>
     </div>
 
-    {showMetrics && <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    {showMetrics && <div className={`mb-6 grid gap-4 sm:grid-cols-2 ${isStockTab ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-4"}`}>
       <Metric label="Tồn thực tế" value={metrics.onHand} icon={Boxes} loading={summaryLoading} />
       <Metric label="Đang giữ cho đơn" value={metrics.reserved} icon={PackageCheck} loading={summaryLoading} />
       <Metric label="Tồn khả dụng" value={metrics.available} icon={ArrowDownToLine} loading={summaryLoading} />
+      {isStockTab && <Metric label="Hàng đang chuyển" value={metrics.inTransit ?? 0} icon={Truck} loading={summaryLoading} />}
+      {isStockTab && <Metric label="Tổng giá trị tồn" value={metrics.stockValue} icon={Banknote} format="currency" loading={summaryLoading} />}
       <Metric label="Sản phẩm cần chú ý" value={metrics.belowMinCount + metrics.outOfStockCount} icon={AlertTriangle} warning loading={summaryLoading} />
     </div>}
 
@@ -425,7 +445,6 @@ export function InventoryPage() {
       </p>
     )}
     {isStockTab && stockScopeReady && <>
-      {!isDemo && <InventoryStockLookup key={`${overviewBranchId}:${selectedStockWarehouse}`} branchId={overviewBranchId} warehouseId={selectedStockWarehouse} />}
       <StockTable rows={isDemo ? demoStock : stock.data?.rows ?? []} loading={stock.isLoading} onSelectSku={isDemo ? undefined : setSelectedSku} />
     </>}
     {tab === "ledger" && <LedgerTable rows={ledger.data?.data ?? []} variants={variants.data ?? []} branches={branches.data?.data ?? []} />}
@@ -453,27 +472,19 @@ export function InventoryPage() {
   </main>
 }
 
-function InventoryStockLookup({ branchId, warehouseId }: { branchId: string | null; warehouseId: string }) {
-  const lookup = useMutation({ mutationFn: (code: string) => lookupWarehouseStock(branchId, warehouseId, code) })
-  return <StockLookupBar
-    pending={lookup.isPending}
-    result={lookup.data}
-    error={lookup.isError ? apiError(lookup.error) : ""}
-    onLookup={lookup.mutate}
-  />
-}
-
 function Metric({
   label,
   value,
   icon: Icon,
   warning = false,
+  format = "quantity",
   loading = false
 }: {
   label: string
   value: number
   icon: typeof Boxes
   warning?: boolean
+  format?: "quantity" | "currency"
   loading?: boolean
 }) {
   return (
@@ -498,7 +509,7 @@ function Metric({
         </div>
       ) : (
         <p className="mt-3 text-2xl font-bold tabular-nums tracking-tight text-[#163d36] sm:text-3xl">
-          {value.toLocaleString("vi-VN", { maximumFractionDigits: 3 })}
+          {value.toLocaleString("vi-VN", { maximumFractionDigits: format === "currency" ? 0 : 3 })}{format === "currency" ? " ₫" : ""}
         </p>
       )}
     </section>
