@@ -1,39 +1,45 @@
-import { useState, type FormEvent } from "react"
-import { Search, X } from "lucide-react"
+import { useState } from "react"
+import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CatalogVariant } from "@/api/catalog/variants"
 import type { Branch } from "@/api/platform/branches"
-import type { LedgerEntry, StockIssue, StockLookup, StockReceipt, Stocktake, StockTransfer, Warehouse } from "@/api/inventory/stock"
+import type { LedgerEntry, StockIssue, StockLevel, StockReceipt, Stocktake, StockTransfer, Warehouse } from "@/api/inventory/stock"
 
 const qty = (value: string | number | null | undefined) => Number(value ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 3 })
 const date = (value?: string | null) => value ? new Date(value).toLocaleString("vi-VN") : "—"
 const inputClass = "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#16866f]"
 
-export function StockLookupBar({ branchId, pending, result, error, onLookup }: { branchId: string; pending: boolean; result?: StockLookup; error?: string; onLookup: (code: string) => void }) {
-  const [code, setCode] = useState("")
-  const submit = (event: FormEvent) => { event.preventDefault(); if (code.trim()) onLookup(code.trim()) }
-  return <section className="mb-4 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)] backdrop-blur-sm">
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-      <label className="min-w-64 flex-1 text-xs font-semibold text-slate-700">
-        Tra cứu nhanh SKU / Barcode
-        <input className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-xs text-slate-800 outline-none transition focus:border-[#16866f] focus:bg-white" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Nhập chính xác SKU hoặc quét mã vạch..." />
-      </label>
-      <Button type="submit" disabled={!branchId || pending} className="h-10 gap-2 rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,134,111,0.25)] transition-all hover:-translate-y-0.5 hover:shadow active:scale-95">
-        <Search size={14} />{pending ? "Đang tìm..." : "Tra cứu"}
-      </Button>
-    </form>
-    {error && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-600">{error}</p>}
-    {result && (
-      <div className="mt-4 grid gap-3 rounded-xl border border-emerald-200/70 bg-[#e6f5ee]/40 p-4 text-xs sm:grid-cols-3 lg:grid-cols-6">
-        <Info label="Sản phẩm" value={result.name} />
-        <Info label="SKU" value={result.sku} />
-        <Info label="Barcode" value={result.barcode ?? "—"} />
-        <Info label="Tồn thực tế" value={qty(result.onHand)} />
-        <Info label="Đang giữ" value={qty(result.reserved)} />
-        <Info label="Khả dụng" value={qty(result.available)} />
+export function QuickThresholdModal({ row, pending, error, onClose, onSubmit }: {
+  row: StockLevel
+  pending: boolean
+  error?: string
+  onClose: () => void
+  onSubmit: (value: { minQty: string; maxQty: string | null }) => void
+}) {
+  const [minQty, setMinQty] = useState(row.minQuantity?.toString() ?? "0")
+  const [maxQty, setMaxQty] = useState(row.maxQuantity?.toString() ?? "")
+  const [localError, setLocalError] = useState("")
+  const productName = row.name ?? row.sku ?? row.variantId
+
+  return <Modal title="Sửa định mức" onClose={onClose}>
+    <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => {
+      event.preventDefault()
+      const min = Number(minQty), max = maxQty === "" ? null : Number(maxQty)
+      if (!Number.isFinite(min) || min < 0 || (max !== null && (!Number.isFinite(max) || max < 0))) return setLocalError("Định mức phải là số không âm.")
+      if (max !== null && max < min) return setLocalError("Tồn tối đa phải lớn hơn hoặc bằng tồn tối thiểu.")
+      setLocalError("")
+      onSubmit({ minQty: min.toFixed(3), maxQty: max === null ? null : max.toFixed(3) })
+    }}>
+      <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600 sm:col-span-2">
+        <b className="block text-sm text-[#163d36]">{productName}</b>
+        {row.variantLabel && <span className="mt-1 block text-slate-500">{row.variantLabel}</span>}
       </div>
-    )}
-  </section>
+      <Field label="Tồn tối thiểu"><input required min="0" step="0.001" type="number" value={minQty} onChange={(event) => setMinQty(event.target.value)} /></Field>
+      <Field label="Tồn tối đa"><input min="0" step="0.001" type="number" value={maxQty} onChange={(event) => setMaxQty(event.target.value)} placeholder="Không giới hạn" /></Field>
+      {(localError || error) && <p role="alert" className="text-sm text-red-600 sm:col-span-2">{localError || error}</p>}
+      <Actions pending={pending} onClose={onClose} label="Lưu định mức" />
+    </form>
+  </Modal>
 }
 
 export function LedgerTable({ rows, variants, branches }: { rows: LedgerEntry[]; variants: CatalogVariant[]; branches: Branch[] }) {
@@ -61,7 +67,7 @@ export function BranchThresholdModal({ branches, variants, pending, error, onClo
   return <Modal title="Định mức tồn theo chi nhánh" onClose={onClose}><form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); onSubmit({ branchId, variantId, minQuantity: Number(min), maxQuantity: max ? Number(max) : null }) }}><Field label="Chi nhánh"><select required value={branchId} onChange={(event) => setBranchId(event.target.value)}>{branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><Field label="Sản phẩm"><select required value={variantId} onChange={(event) => setVariantId(event.target.value)}><option value="">Chọn sản phẩm</option>{variants.map((item) => <option key={item.variantId} value={item.variantId}>{item.name} ({item.skuCode})</option>)}</select></Field><Field label="Tồn tối thiểu"><input required min="0" step="0.001" type="number" value={min} onChange={(event) => setMin(event.target.value)} /></Field><Field label="Tồn tối đa"><input min="0" step="0.001" type="number" value={max} onChange={(event) => setMax(event.target.value)} /></Field>{error && <p className="text-sm text-red-600 sm:col-span-2">{error}</p>}<Actions pending={pending} onClose={onClose} label="Lưu định mức" /></form></Modal>
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) { return <div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-[#163d36]/35 p-4 pt-14 backdrop-blur-sm"><section className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl"><div className="mb-5 flex justify-between"><h2 className="text-lg font-semibold text-[#163d36]">{title}</h2><button type="button" onClick={onClose}><X size={20} /></button></div>{children}</section></div> }
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) { return <div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-[#163d36]/35 p-4 pt-14 backdrop-blur-sm"><section role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl"><div className="mb-5 flex justify-between"><h2 className="text-lg font-semibold text-[#163d36]">{title}</h2><button type="button" aria-label="Đóng" onClick={onClose}><X size={20} /></button></div>{children}</section></div> }
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="text-xs font-medium text-slate-600">{label}<div className="mt-1 [&>*]:h-10 [&>*]:w-full [&>*]:rounded-lg [&>*]:border [&>*]:border-slate-200 [&>*]:px-3 [&>*]:text-sm">{children}</div></label> }
 function Actions({ pending, onClose, label }: { pending: boolean; onClose: () => void; label: string }) { return <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 sm:col-span-2"><Button type="button" variant="outline" onClick={onClose}>Hủy</Button><Button type="submit" disabled={pending} className="bg-[#16866f] text-white">{pending ? "Đang lưu..." : label}</Button></div> }
 function Info({ label, value }: { label: string; value: string }) { return <div><p className="text-xs text-slate-500">{label}</p><p className="mt-1 font-medium text-[#163d36]">{value}</p></div> }

@@ -3,8 +3,8 @@ import { gatewayClient } from "@/api/axios"
 const INVENTORY = "/inventory/api/v1"
 
 export type Warehouse = { id: string; branchId: string | null; code: string; name: string; kind: "BRANCH" | "CENTRAL" | "QUARANTINE"; address: string | null; isDefault: boolean; status: "ACTIVE" | "INACTIVE"; createdAt: string; updatedAt: string }
-export type StockLevel = { branchId: string; variantId: string; sku: string | null; name: string | null; variantLabel: string | null; barcode: string | null; onHand: number; reserved: number; available: number; minQuantity: number | null; maxQuantity: number | null; level: "ok" | "below_min" | "out_of_stock" }
-export type StockSummary = { branchId: string | null; skuCount: number; onHand: number; reserved: number; available: number; belowMinCount: number; outOfStockCount: number; stockValue: number }
+export type StockLevel = { branchId: string | null; variantId: string; sku: string | null; name: string | null; variantLabel: string | null; barcode: string | null; warehouseId?: string; warehouseCode?: string; warehouseName?: string; onHand: number; reserved: number; available: number; inTransit?: number; avgUnitCost?: number; valuationAmount?: number; minQuantity: number | null; maxQuantity: number | null; level: "ok" | "below_min" | "out_of_stock"; updatedAt?: string }
+export type StockSummary = { branchId: string | null; skuCount: number; onHand: number; reserved: number; available: number; inTransit?: number; belowMinCount: number; outOfStockCount: number; stockValue: number }
 export type InventoryLine = { id?: string; lineNo?: number; skuId: string; qty?: string; unitCost?: number; transferQty?: string; dispatchedQty?: string; receivedQty?: string; discrepancyQty?: string; inTransitRemainingQty?: string; snapshotOnHandQty?: string; snapshotReservedQty?: string; countedQty?: string | null; varianceQty?: string | null; reason?: string | null }
 export type StockReceipt = { id: string; code: string; warehouseId: string; sourceType: string; status: string; note: string | null; createdAt: string; postedAt: string | null; items: InventoryLine[] }
 export type StockIssue = { id: string; code: string; warehouseId: string; reasonCode: string; status: string; note: string | null; createdAt: string; postedAt: string | null; items: InventoryLine[] }
@@ -76,10 +76,17 @@ export const recordStocktakeCounts = async (id: string, counts: Array<{ skuId: s
 export const approveStocktake = async (id: string) => (await gatewayClient.post<Stocktake>(`${INVENTORY}/stocktakes/${id}/approve`, {})).data
 export const cancelStocktake = async (id: string) => (await gatewayClient.post<Stocktake>(`${INVENTORY}/stocktakes/${id}/cancel`)).data
 
-export const listWarehouseStocks = async (warehouseId?: string) => (await gatewayClient.get<Page<WarehouseStock>>(`${INVENTORY}/stocks`, { params: { page: 1, limit: 100, ...(warehouseId ? { warehouseId } : {}) } })).data
+export const listWarehouseStocks = async (
+  warehouseId?: string,
+  { page = 1, skuId, signal }: { page?: number; skuId?: string; signal?: AbortSignal } = {}
+) => (await gatewayClient.get<Page<WarehouseStock>>(`${INVENTORY}/stocks`, {
+  params: { page, limit: 100, warehouseId, skuId }, signal
+})).data
 export const getStockBySku = async (skuId: string) => (await gatewayClient.get<SkuStock>(`${INVENTORY}/stocks/${skuId}`)).data
 export const listStockMovements = async (warehouseId?: string, skuId?: string) => (await gatewayClient.get<Page<StockMovement>>(`${INVENTORY}/stock-movements`, { params: { page: 1, limit: 100, ...(warehouseId ? { warehouseId } : {}), ...(skuId ? { skuId } : {}) } })).data
-export const listStockThresholds = async (warehouseId?: string, onlyAlerts = false) => (await gatewayClient.get<StockThreshold[]>(`${INVENTORY}/stock-thresholds`, { params: { ...(warehouseId ? { warehouseId } : {}), ...(onlyAlerts ? { onlyAlerts: "true" } : {}) } })).data
+export const listStockThresholds = async (warehouseId?: string, onlyAlerts = false, signal?: AbortSignal) => (await gatewayClient.get<StockThreshold[]>(`${INVENTORY}/stock-thresholds`, {
+  params: { warehouseId, ...(onlyAlerts ? { onlyAlerts: "true" } : {}) }, signal
+})).data
 export const upsertStockThreshold = async (input: { warehouseId: string; skuId: string; minQty: string; maxQty?: string | null }) => (await gatewayClient.put<StockThreshold>(`${INVENTORY}/stock-thresholds`, input)).data
 export const lookupStock = async (branchId: string, code: string) => (await gatewayClient.get<StockLookup>(`${INVENTORY}/stock/lookup`, { params: { branchId, code } })).data
 export const listLedgerEntries = async (params: { branchId?: string; variantId?: string; refType?: LedgerRefType; from?: string; to?: string } = {}) => (await gatewayClient.get<Page<LedgerEntry>>(`${INVENTORY}/ledger-entries`, { params: { page: 1, limit: 100, ...params } })).data
