@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ArrowDownAZ, ArrowUpAZ, Check, ClipboardCheck, Eye, PackageCheck, Pencil, Play, RotateCcw, Search, Send, Undo2, X, XCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CopyCodeBadge } from "@/components/ui/micro-ux"
@@ -36,10 +36,12 @@ function StockStatus({ level }: { level: StockLevel["level"] }) {
   )
 }
 
-export function StockTable({ rows, loading = false, onSelectSku }: {
+export function StockTable({ rows, loading = false, onSelectSku, onEditThreshold, onVisibleRowsChange }: {
   rows: StockLevel[]
   loading?: boolean
   onSelectSku?: (skuId: string) => void
+  onEditThreshold?: (row: StockLevel) => void
+  onVisibleRowsChange?: (rows: StockLevel[]) => void
 }) {
   const [search, setSearch] = useState("")
   const [level, setLevel] = useState<"all" | StockLevel["level"]>("all")
@@ -61,6 +63,7 @@ export function StockTable({ rows, loading = false, onSelectSku }: {
       return sortDirection === "asc" ? comparison : -comparison
     })
   }, [level, normalizedSearch, rows, sortBy, sortDirection])
+  useEffect(() => { onVisibleRowsChange?.(filteredRows) }, [filteredRows, onVisibleRowsChange])
   const filtering = Boolean(normalizedSearch) || level !== "all"
   const clearFilters = () => { setSearch(""); setLevel("all") }
 
@@ -130,7 +133,7 @@ export function StockTable({ rows, loading = false, onSelectSku }: {
           <col className="w-[11%]" />
           <col className="w-[10%]" />
         </colgroup>
-        <thead><tr>{["Sản phẩm", "SKU / Barcode", "Tồn thực tế", "Đang giữ", "Khả dụng", "Đang chuyển", "Giá vốn BQ", "Giá trị tồn", "Định mức", "Trạng thái"].map((label) => <th key={label} className={label === "Trạng thái" ? "sticky right-0 z-20 min-w-36 border-l border-slate-200 bg-slate-50 shadow-[-8px_0_12px_-12px_rgba(15,23,42,0.45)]" : undefined}>{label}</th>)}</tr></thead>
+        <thead><tr>{["Sản phẩm", "SKU / Barcode", "Tồn thực tế", "Đang giữ", "Khả dụng", "Đang chuyển", "Giá vốn BQ", "Giá trị tồn", "Định mức", "Trạng thái"].map((label) => <th key={label} className={label === "Trạng thái" ? "sticky right-0 z-20 min-w-36 border-l border-slate-200 bg-slate-50 shadow-[-8px_0_12px_-12px_rgba(15,23,42,0.45)]" : label === "Giá vốn BQ" || label === "Đang giữ" ? "!pl-5 border-l border-slate-200/70" : undefined}>{label}</th>)}</tr></thead>
         <tbody>{filteredRows.map((item) => {
           const name = item.name ?? "Chưa đồng bộ tên"
           return (
@@ -145,15 +148,20 @@ export function StockTable({ rows, loading = false, onSelectSku }: {
               </td>
               <td>{item.sku ? <CopyCodeBadge code={item.sku} variant="mono" /> : "—"}{item.barcode && <small>{item.barcode}</small>}</td>
               <td className="whitespace-nowrap">{quantity(item.onHand)}</td>
-              <td className="whitespace-nowrap">{quantity(item.reserved)}</td>
+              <td className="whitespace-nowrap !pl-5 border-l border-slate-100">{quantity(item.reserved)}</td>
               <td className="whitespace-nowrap font-semibold text-[#163d36]">{quantity(item.available)}</td>
               <td className="whitespace-nowrap">{item.inTransit == null ? "—" : quantity(item.inTransit)}</td>
-              <td className="whitespace-nowrap">{money(item.avgUnitCost)}</td>
+              <td className="whitespace-nowrap !pl-5 border-l border-slate-100">{money(item.avgUnitCost)}</td>
               <td className="whitespace-nowrap font-semibold text-[#163d36]">{money(item.valuationAmount)}</td>
-              <td>
-                {item.minQuantity === null && item.maxQuantity === null
-                  ? "Chưa đặt"
-                  : <>{item.minQuantity === null ? "Tối thiểu —" : `Tối thiểu ${quantity(item.minQuantity)}`}<small>{item.maxQuantity === null ? "Tối đa —" : `Tối đa ${quantity(item.maxQuantity)}`}</small></>}
+              <td className="align-middle">
+                <div className="flex items-center justify-start gap-2">
+                  <div className="min-w-0">
+                    {item.minQuantity === null && item.maxQuantity === null
+                      ? <span className="whitespace-nowrap">Chưa đặt</span>
+                      : <><span className="whitespace-nowrap">{item.minQuantity === null ? "Tối thiểu —" : `Tối thiểu ${quantity(item.minQuantity)}`}</span><small className="whitespace-nowrap">{item.maxQuantity === null ? "Tối đa —" : `Tối đa ${quantity(item.maxQuantity)}`}</small></>}
+                  </div>
+                  {onEditThreshold && <button type="button" aria-label={`Sửa định mức ${name}`} onClick={() => onEditThreshold(item)} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-[#16866f] hover:underline"><Pencil size={11} /> Sửa</button>}
+                </div>
               </td>
               <td className="sticky right-0 z-10 min-w-36 border-l border-slate-100 bg-white shadow-[-8px_0_12px_-12px_rgba(15,23,42,0.45)] group-hover:bg-slate-50"><StockStatus level={item.level} /></td>
             </tr>

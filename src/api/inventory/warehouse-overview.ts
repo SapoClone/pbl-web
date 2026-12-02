@@ -61,11 +61,14 @@ export async function getWarehouseOverview(
     rows.push({
       branchId, variantId: skuId, sku: variant?.skuCode ?? null, name: variant?.name ?? null,
       variantLabel: variant?.label ?? null, barcode: variant?.barcode ?? null,
+      warehouseId: balance?.warehouseId ?? warehouseId,
+      warehouseCode: balance?.warehouseCode,
+      warehouseName: balance?.warehouseName,
       onHand, reserved, available,
       inTransit: Number(balance?.inTransitQty ?? 0),
       avgUnitCost: balance?.avgUnitCost ?? 0,
       valuationAmount: balance?.valuationAmount ?? 0,
-      minQuantity, maxQuantity, level
+      minQuantity, maxQuantity, level, updatedAt: balance?.updatedAt ?? threshold?.updatedAt
     })
     onHandMillis += Math.round(onHand * 1000)
     reservedMillis += Math.round(reserved * 1000)
@@ -84,9 +87,15 @@ export async function getWarehouseOverview(
   return { rows, summary }
 }
 
-const csvColumns = [
-  "branchId", "branchName", "variantId", "sku", "name", "barcode", "onHand", "reserved", "available", "inTransit", "avgUnitCost", "valuationAmount", "minQuantity", "maxQuantity", "level"
-] as const
+export type WarehouseOverviewExportScope = {
+  branchId: string | null
+  branchCode: string
+  branchName: string
+  warehouseId: string
+  warehouseCode: string
+  warehouseName: string
+  exportedAt?: Date
+}
 
 function quoteCsvCell(value: string | number | null | undefined) {
   const text = String(value ?? "")
@@ -94,10 +103,33 @@ function quoteCsvCell(value: string | number | null | undefined) {
   return `"${safeText.replace(/"/g, '""')}"`
 }
 
-export function exportWarehouseOverview(branchName: string, rows: StockLevel[]) {
-  const lines = [csvColumns.map(quoteCsvCell).join(",")]
+export function exportWarehouseOverview(scope: WarehouseOverviewExportScope, rows: StockLevel[]) {
+  const exportedAt = (scope.exportedAt ?? new Date()).toLocaleString("vi-VN")
+  const levelLabels: Record<StockLevel["level"], string> = { ok: "Đủ hàng", below_min: "Sắp hết hàng", out_of_stock: "Hết hàng" }
+  const columns: Array<{ label: string; value: (row: StockLevel) => string | number | null | undefined }> = [
+    { label: "Mã chi nhánh", value: () => scope.branchCode },
+    { label: "Chi nhánh", value: () => scope.branchName },
+    { label: "Mã kho", value: (row) => row.warehouseCode ?? scope.warehouseCode },
+    { label: "Kho", value: (row) => row.warehouseName ?? scope.warehouseName },
+    { label: "SKU", value: (row) => row.sku },
+    { label: "Tên sản phẩm", value: (row) => row.name },
+    { label: "Biến thể", value: (row) => row.variantLabel },
+    { label: "Barcode", value: (row) => row.barcode },
+    { label: "Tồn thực tế", value: (row) => row.onHand },
+    { label: "Đang giữ", value: (row) => row.reserved },
+    { label: "Tồn khả dụng", value: (row) => row.available },
+    { label: "Hàng đang chuyển", value: (row) => row.inTransit },
+    { label: "Giá vốn BQ", value: (row) => row.avgUnitCost },
+    { label: "Giá trị tồn", value: (row) => row.valuationAmount },
+    { label: "Tồn tối thiểu", value: (row) => row.minQuantity },
+    { label: "Tồn tối đa", value: (row) => row.maxQuantity },
+    { label: "Trạng thái", value: (row) => levelLabels[row.level] },
+    { label: "Cập nhật cuối", value: (row) => row.updatedAt ? new Date(row.updatedAt).toLocaleString("vi-VN") : "" },
+    { label: "Thời gian xuất", value: () => exportedAt }
+  ]
+  const lines = [columns.map((column) => quoteCsvCell(column.label)).join(",")]
   for (const row of rows) {
-    lines.push(csvColumns.map((column) => quoteCsvCell(column === "branchName" ? branchName : row[column])).join(","))
+    lines.push(columns.map((column) => quoteCsvCell(column.value(row))).join(","))
   }
 
   return new Blob([`\uFEFF${lines.join("\r\n")}\r\n`], { type: "text/csv;charset=utf-8" })

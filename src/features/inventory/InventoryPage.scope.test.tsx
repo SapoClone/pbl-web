@@ -9,7 +9,7 @@ import { InventoryPage } from "./InventoryPage"
 
 const route = vi.hoisted(() => ({ tab: "stock" }))
 vi.mock("@tanstack/react-router", () => ({ useRouterState: () => route.tab }))
-vi.mock("@/api/axios", () => ({ gatewayClient: { get: vi.fn() } }))
+vi.mock("@/api/axios", () => ({ gatewayClient: { get: vi.fn(), put: vi.fn() } }))
 vi.mock("@/api/catalog/variants", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/api/catalog/variants")>(),
   listActiveVariants: vi.fn()
@@ -64,6 +64,8 @@ describe("Tổng quan tồn kho", () => {
       B1: [balance("B1", "sku4", 35, 1)]
     }
     const get = vi.mocked(gatewayClient.get)
+    const put = vi.mocked(gatewayClient.put)
+    put.mockResolvedValue({ data: {} } as never)
     get.mockImplementation(async (url, config) => {
       const { branchId, warehouseId, skuId, ids, page = 1, limit = 100 } = config?.params ?? {}
       if (url.endsWith("/warehouses")) {
@@ -152,6 +154,16 @@ describe("Tổng quan tồn kho", () => {
     const thresholdRow = screen.getByText("Sản phẩm chỉ có định mức").closest("tr")!
     expect(within(thresholdRow).getByRole("cell", { name: /Tối thiểu 5.*Tối đa —/ })).toBeVisible()
     expect(within(thresholdRow).getByText("Hết hàng")).toBeVisible()
+    fireEvent.click(within(thresholdRow).getByRole("button", { name: "Sửa định mức Sản phẩm chỉ có định mức" }))
+    const thresholdDialog = screen.getByRole("dialog", { name: "Sửa định mức" })
+    expect(within(thresholdDialog).getByText("Sản phẩm chỉ có định mức")).toBeVisible()
+    fireEvent.change(within(thresholdDialog).getByRole("spinbutton", { name: "Tồn tối thiểu" }), { target: { value: "6" } })
+    fireEvent.change(within(thresholdDialog).getByRole("spinbutton", { name: "Tồn tối đa" }), { target: { value: "12" } })
+    fireEvent.submit(within(thresholdDialog).getByRole("button", { name: "Lưu định mức" }).closest("form")!)
+    await waitFor(() => expect(put).toHaveBeenCalledWith("/inventory/api/v1/stock-thresholds", {
+      warehouseId: "A2", skuId: "sku3", minQty: "6.000", maxQty: "12.000"
+    }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Sửa định mức/ })).toBeNull())
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stocks", withParams({ warehouseId: "A2", page: 1, limit: 100 }))
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stocks", withParams({ warehouseId: "A2", page: 2, limit: 100 }))
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-thresholds", withParams({ warehouseId: "A2" }))
@@ -162,18 +174,26 @@ describe("Tổng quan tồn kho", () => {
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined)
     const csvUrl = vi.spyOn(URL, "createObjectURL")
     try {
+      fireEvent.change(tableSearch, { target: { value: "SKU-LAST" } })
+      expect(await screen.findByText("Sản phẩm trang hai")).toBeVisible()
       fireEvent.click(screen.getByRole("button", { name: "Xuất tồn kho" }))
       await waitFor(() => expect(download).toHaveBeenCalledOnce())
       const csv = csvUrl.mock.calls[0][0] as Blob
       expect(csv.type).toContain("text/csv")
       const contents = await csv.text()
+      expect(contents).toContain("Mã chi nhánh")
+      expect(contents).toContain("Mã kho")
+      expect(contents).toContain("Cập nhật cuối")
+      expect(contents).toContain("A2")
       expect(contents).toContain("SKU-LAST")
-      expect(contents).toContain("SKU-MIN")
+      expect(contents).not.toContain("SKU-MIN")
+      expect(contents).not.toContain("SKU1")
       expect(contents).not.toContain("SKU-B")
     } finally {
       download.mockRestore()
       csvUrl.mockRestore()
     }
+    fireEvent.click(screen.getByRole("button", { name: "Xóa từ khóa tìm kiếm" }))
 
     fireEvent.change(branchSelect, { target: { value: "B" } })
     await screen.findByRole("cell", { name: "Sản phẩm B1" })

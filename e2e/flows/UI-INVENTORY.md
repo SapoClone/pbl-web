@@ -269,7 +269,7 @@ Everything below comes from the source; I did not run the app. `src` means `/hom
   - stocktakes: "Tạo phiếu kiểm"
   - warehouses: "Thêm kho"
   - They are disabled in demo.
-- Stock tab: the cards, searchable/filterable table and "Xuất tồn kho" all use the selected warehouse. CSV is generated from the loaded rows. Click a product to see in-transit stock, average unit cost, valuation and balances in accessible warehouses.
+- Stock tab: the cards, searchable/filterable table and "Xuất tồn kho" all use the selected warehouse. CSV follows the current search/filter/sort order and includes branch, warehouse, valuation, thresholds, Vietnamese status labels and timestamps. The threshold cell offers a quick min/max editor. Click a product to see in-transit stock, average unit cost, valuation and balances in accessible warehouses.
 - Thresholds tab: buttons "Theo chi nhánh" and a warehouse-level threshold button.
 - Reconcile tab: a run button that calls `POST /inventory/api/v1/stocks/reconcile`.
 - **Create document modal** (title by mode):

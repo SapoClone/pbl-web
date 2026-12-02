@@ -15,7 +15,7 @@ import {
   listStockMovements, listStocktakes, listStockThresholds, listStockTransfers, listWarehouses,
   postStockIssue, postStockReceipt, receiveStockTransfer, reconcileStocks,
   recordStocktakeCounts, rejectStockReceipt, submitStockReceipt, updateWarehouse, upsertBranchStockThreshold, upsertStockThreshold,
-  type StockIssue, type StockReceipt, type StockThreshold, type Stocktake, type StockTransfer, type Warehouse
+  type StockIssue, type StockLevel, type StockReceipt, type StockThreshold, type Stocktake, type StockTransfer, type Warehouse
 } from "@/api/inventory/stock"
 import { exportWarehouseOverview, getWarehouseOverview } from "@/api/inventory/warehouse-overview"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
@@ -24,11 +24,12 @@ import { SegmentedTabs } from "@/components/ui/micro-ux"
 import { InventoryForm, StocktakeCountForm, type InventoryFormMode, type InventorySubmitValue } from "./InventoryForms"
 import { DocumentTable, StockTable, WarehouseTable, tabs, type InventoryTab } from "./InventoryTables"
 import { MovementTable, ReconciliationPanel, SkuStockModal, ThresholdForm, ThresholdTable, TransferReceiveForm } from "./InventoryAdvanced"
-import { BranchThresholdModal, DocumentDetailModal, LedgerTable, WarehouseEditModal } from "./InventoryExtras"
+import { BranchThresholdModal, DocumentDetailModal, LedgerTable, QuickThresholdModal, WarehouseEditModal } from "./InventoryExtras"
 
 const modeForTab: Partial<Record<InventoryTab, InventoryFormMode>> = { receipts: "receipt", issues: "issue", transfers: "transfer", stocktakes: "stocktake", warehouses: "warehouse" }
 const createLabels: Partial<Record<InventoryTab, string>> = { receipts: "Tạo phiếu nhập", issues: "Tạo phiếu xuất", transfers: "Tạo phiếu chuyển", stocktakes: "Tạo phiếu kiểm", warehouses: "Thêm kho" }
 const UNASSIGNED_WAREHOUSE_SCOPE = "unassigned-warehouses"
+const EMPTY_STOCK_ROWS: StockLevel[] = []
 
 const DEMO_BRANCH_LIST = [
   { id: "branch-q1", name: "Chi nhánh Quận 1 - Flagship", code: "CN-Q1" }
@@ -180,6 +181,8 @@ export function InventoryPage() {
   const [selectedDocument, setSelectedDocument] = useState<StockReceipt | StockIssue | StockTransfer | Stocktake | null>(null)
   const [reconciliation, setReconciliation] = useState<Awaited<ReturnType<typeof reconcileStocks>>>()
   const [selectedSku, setSelectedSku] = useState("")
+  const [quickThreshold, setQuickThreshold] = useState<StockLevel | null>(null)
+  const [visibleStockRows, setVisibleStockRows] = useState<StockLevel[] | null>(null)
   const [actionError, setActionError] = useState("")
   const [pendingId, setPendingId] = useState("")
 
@@ -220,6 +223,8 @@ export function InventoryPage() {
   const stockScopeLoading = isStockTab && !isDemo && (
     stockWarehousesQuery.isLoading || (!isUnassignedScope && branches.isLoading) || (!selectedBranch && warehouses.isLoading)
   )
+
+  useEffect(() => { setVisibleStockRows(null); setQuickThreshold(null) }, [selectedStockWarehouse])
 
   const variants = useQuery({ queryKey: ["catalog-variants"], queryFn: listActiveVariants, enabled: !isDemo && !isStockTab })
   const stock = useQuery({
@@ -271,6 +276,11 @@ export function InventoryPage() {
   })
 
   const thresholdMutation = useMutation({ mutationFn: upsertStockThreshold, onSuccess: async () => { setThresholdForm(null); setActionError(""); await refresh() }, onError: (error) => setActionError(apiError(error)) })
+  const quickThresholdMutation = useMutation({
+    mutationFn: (value: { minQty: string; maxQty: string | null }) => upsertStockThreshold({ warehouseId: selectedStockWarehouse, skuId: quickThreshold!.variantId, ...value }),
+    onSuccess: async () => { setQuickThreshold(null); setActionError(""); await refresh() },
+    onError: (error) => setActionError(apiError(error))
+  })
   const branchThresholdMutation = useMutation({ mutationFn: upsertBranchStockThreshold, onSuccess: async () => { setBranchThresholdOpen(false); setActionError(""); await refresh() }, onError: (error) => setActionError(apiError(error)) })
   const warehouseMutation = useMutation({ mutationFn: (value: Partial<Pick<Warehouse, "name" | "kind" | "branchId" | "isDefault" | "address" | "status">>) => updateWarehouse(editingWarehouse!.id, value), onSuccess: async () => { setEditingWarehouse(null); setActionError(""); await refresh() }, onError: (error) => setActionError(apiError(error)) })
   const receiveMutation = useMutation({ mutationFn: (value: Parameters<typeof receiveStockTransfer>[1]) => receiveStockTransfer(receiving!.id, value), onSuccess: async () => { setReceiving(null); setActionError(""); await refresh() }, onError: (error) => setActionError(apiError(error)) })
@@ -328,8 +338,19 @@ export function InventoryPage() {
   const downloadStock = () => {
     if (!stock.data) return
     setActionError("")
-    const branchName = isUnassignedScope ? "" : branchList.find((item) => item.id === selectedBranch)?.name ?? selectedBranch
-    try { downloadBlob(exportWarehouseOverview(branchName, stock.data.rows), `ton-kho-${new Date().toISOString().slice(0, 10)}.csv`) } catch (error) { setActionError(apiError(error)) }
+    const branch = isUnassignedScope ? undefined : branchList.find((item) => item.id === selectedBranch)
+    const exportedRows = visibleStockRows ?? stock.data.rows
+    const warehouseCode = stockWarehouse?.code ?? selectedStockWarehouse
+    try {
+      downloadBlob(exportWarehouseOverview({
+        branchId: overviewBranchId,
+        branchCode: branch?.code ?? "",
+        branchName: branch?.name ?? "Kho trung tâm / cách ly",
+        warehouseId: selectedStockWarehouse,
+        warehouseCode,
+        warehouseName: stockWarehouse?.name ?? selectedStockWarehouse
+      }, exportedRows), `ton-kho-${warehouseCode}-${new Date().toISOString().slice(0, 10)}.csv`)
+    } catch (error) { setActionError(apiError(error)) }
   }
 
   return <main className="mx-auto max-w-[1520px] py-7">
@@ -445,7 +466,13 @@ export function InventoryPage() {
       </p>
     )}
     {isStockTab && stockScopeReady && <>
-      <StockTable rows={isDemo ? demoStock : stock.data?.rows ?? []} loading={stock.isLoading} onSelectSku={isDemo ? undefined : setSelectedSku} />
+      <StockTable
+        rows={isDemo ? demoStock : stock.data?.rows ?? EMPTY_STOCK_ROWS}
+        loading={stock.isLoading}
+        onSelectSku={isDemo ? undefined : setSelectedSku}
+        onEditThreshold={isDemo ? undefined : (row) => { setActionError(""); quickThresholdMutation.reset(); setQuickThreshold(row) }}
+        onVisibleRowsChange={setVisibleStockRows}
+      />
     </>}
     {tab === "ledger" && <LedgerTable rows={ledger.data?.data ?? []} variants={variants.data ?? []} branches={branches.data?.data ?? []} />}
     {tab === "movements" && <MovementTable rows={movements.data?.data ?? []} variants={variants.data ?? []} warehouses={warehouseList} />}
@@ -459,6 +486,7 @@ export function InventoryPage() {
     {receiving && <TransferReceiveForm transfer={receiving} variants={variants.data ?? []} pending={receiveMutation.isPending} error={receiveMutation.isError ? actionError : ""} onClose={() => setReceiving(null)} onSubmit={async (value) => { await receiveMutation.mutateAsync(value) }} />}
     {thresholdForm && <ThresholdForm warehouses={warehouses.data ?? []} variants={variants.data ?? []} initial={thresholdForm === "new" ? null : thresholdForm} pending={thresholdMutation.isPending} error={thresholdMutation.isError ? actionError : ""} onClose={() => setThresholdForm(null)} onSubmit={async (value) => { await thresholdMutation.mutateAsync(value) }} />}
     {branchThresholdOpen && <BranchThresholdModal branches={branches.data?.data ?? []} variants={variants.data ?? []} pending={branchThresholdMutation.isPending} error={branchThresholdMutation.isError ? actionError : ""} onClose={() => setBranchThresholdOpen(false)} onSubmit={(value) => branchThresholdMutation.mutate(value)} />}
+    {quickThreshold && <QuickThresholdModal key={`${selectedStockWarehouse}:${quickThreshold.variantId}`} row={quickThreshold} pending={quickThresholdMutation.isPending} error={quickThresholdMutation.isError ? actionError : ""} onClose={() => setQuickThreshold(null)} onSubmit={(value) => quickThresholdMutation.mutate(value)} />}
     {editingWarehouse && <WarehouseEditModal warehouse={editingWarehouse} branches={branches.data?.data ?? []} pending={warehouseMutation.isPending} error={warehouseMutation.isError ? actionError : ""} onClose={() => setEditingWarehouse(null)} onSubmit={(value) => warehouseMutation.mutate(value)} />}
     {selectedDocument && <DocumentDetailModal document={selectedDocument} warehouses={warehouses.data ?? []} variants={variants.data ?? []} onClose={() => setSelectedDocument(null)} />}
     {isStockTab && stockScopeReady && selectedSku && <SkuStockModal
