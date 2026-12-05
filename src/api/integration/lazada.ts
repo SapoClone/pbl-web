@@ -1,6 +1,6 @@
 import { gatewayClient } from "@/api/axios"
 
-export type MarketplaceProvider = "LAZADA" | "SHOPEE"
+export type MarketplaceProvider = "LAZADA" | "SHOPEE" | "WOOCOMMERCE"
 
 export type ConnectionStatus =
   | "PENDING_AUTH"
