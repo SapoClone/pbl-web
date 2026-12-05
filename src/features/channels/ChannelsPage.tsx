@@ -88,6 +88,7 @@ import {
   SkuMappingsPanel,
   SyncJobsPanel
 } from "./LazadaPanels"
+import { WooCommerceConnectModal } from "./WooCommerceConnectModal"
 import {
   buildDemoHealth,
   buildDemoReconciliationDetail,
@@ -177,6 +178,7 @@ export function ChannelsPage() {
   // Modals state
   const [connectModalProvider, setConnectModalProvider] =
     useState<MarketplaceProvider | null>(null)
+  const [wooModalOpen, setWooModalOpen] = useState(false)
   const [oauthModalConn, setOauthModalConn] =
     useState<ChannelConnection | null>(null)
   const [oauthSession, setOauthSession] =
@@ -1356,6 +1358,14 @@ export function ChannelsPage() {
                 <Button
                   type="button"
                   variant="outline"
+                  onClick={() => setWooModalOpen(true)}
+                  className="gap-1.5 text-xs"
+                >
+                  <Plus size={14} /> Thêm WooCommerce
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={() => setConnectModalProvider("SHOPEE")}
                   className="gap-1.5 text-xs"
                 >
@@ -1421,10 +1431,16 @@ export function ChannelsPage() {
                               className={`flex h-11 w-11 items-center justify-center rounded-xl text-xs font-bold ${
                                 conn.provider === "LAZADA"
                                   ? "bg-orange-50 text-orange-600"
-                                  : "bg-amber-50 text-amber-700"
+                                  : conn.provider === "WOOCOMMERCE"
+                                    ? "bg-purple-50 text-purple-700"
+                                    : "bg-amber-50 text-amber-700"
                               }`}
                             >
-                              {conn.provider === "LAZADA" ? "LZD" : "SHP"}
+                              {conn.provider === "LAZADA"
+                                ? "LZD"
+                                : conn.provider === "WOOCOMMERCE"
+                                  ? "WOO"
+                                  : "SHP"}
                             </span>
                             <div>
                               <div className="flex items-center gap-2">
@@ -1697,6 +1713,22 @@ export function ChannelsPage() {
                 onAction: () => setConnectModalProvider("SHOPEE")
               },
               {
+                id: "woocommerce",
+                name: "Website WooCommerce",
+                desc: "Nhận đơn hàng từ cửa hàng WooCommerce (webhook tự động)",
+                icon: Globe2,
+                color: "bg-purple-50 text-purple-600",
+                status: connections.some(
+                  (c) => c.provider === "WOOCOMMERCE" && c.status === "CONNECTED"
+                )
+                  ? "Đang kết nối"
+                  : "Sẵn sàng kết nối",
+                active: connections.some(
+                  (c) => c.provider === "WOOCOMMERCE" && c.status === "CONNECTED"
+                ),
+                onAction: () => setWooModalOpen(true)
+              },
+              {
                 id: "social",
                 name: "Website & Facebook / Zalo",
                 desc: "Tập trung đơn hàng từ Website bán hàng và mạng xã hội",
@@ -1847,6 +1879,23 @@ export function ChannelsPage() {
           error={actionMutation.isError ? errorMessage : ""}
           onClose={() => setConnectModalProvider(null)}
           onSubmit={handleCreateConnection}
+        />
+      )}
+
+      {wooModalOpen && (
+        <WooCommerceConnectModal
+          branches={branches}
+          warehouses={warehouses}
+          isDemo={isDemo}
+          onClose={() => setWooModalOpen(false)}
+          onConnected={async (conn) => {
+            setWooModalOpen(false)
+            if (isDemo) setDemoConnections((prev) => [conn, ...prev])
+            else await refreshAll()
+            setMessage(
+              `Đã kết nối WooCommerce ${conn.shopName}. Webhook đã được tạo tự động trên cửa hàng.`
+            )
+          }}
         />
       )}
 
