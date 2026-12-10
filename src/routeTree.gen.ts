@@ -16,6 +16,8 @@ import { Route as ForgotPasswordImport } from './routes/forgot-password'
 import { Route as CustomersImport } from './routes/customers'
 import { Route as ChannelsImport } from './routes/channels'
 import { Route as IndexImport } from './routes'
+import { Route as AdminLoginImport } from './routes/admin.login'
+import { Route as AdminScreenImport } from './routes/admin.$screen'
 
 const SuppliersRoute = SuppliersImport.update({
   path: '/suppliers',
@@ -101,6 +103,16 @@ const IndexRoute = IndexImport.update({
   path: '/',
   getParentRoute: () => rootRoute,
 } as any)
+
+const AdminLoginRoute = AdminLoginImport.update({
+  path: '/admin/login',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const AdminScreenRoute = AdminScreenImport.update({
+  path: '/admin/$screen',
+  getParentRoute: () => rootRoute,
+} as any)
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
     '/': {
@@ -171,6 +183,14 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SuppliersImport
       parentRoute: typeof rootRoute
     }
+    '/admin/$screen': {
+      preLoaderRoute: typeof AdminScreenImport
+      parentRoute: typeof rootRoute
+    }
+    '/admin/login': {
+      preLoaderRoute: typeof AdminLoginImport
+      parentRoute: typeof rootRoute
+    }
   }
 }
 export const routeTree = rootRoute.addChildren([
@@ -191,4 +211,6 @@ export const routeTree = rootRoute.addChildren([
   SettingsRoute,
   StaffRoute,
   SuppliersRoute,
+  AdminScreenRoute,
+  AdminLoginRoute,
 ])

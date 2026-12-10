@@ -1,7 +1,7 @@
 const trimSlash = (value: string | undefined) => value?.trim().replace(/\/$/, "") || undefined
 
 /** The platform service's base URL (sign-in, stores, members...) */
-export const API_URL = trimSlash(import.meta.env.VITE_API_URL as string | undefined) || "/platform/api/v1"
+// export const API_URL = trimSlash(import.meta.env.VITE_API_URL as string | undefined) || "/platform/api/v1"
 
 /**
  * The gateway address that serves every other service as `/<service>/api/v1/...`.
@@ -19,4 +19,15 @@ export function resolveGatewayUrl(gatewayUrl: string | undefined, apiUrl: string
 	}
 }
 
+export const API_URL ='https://api.sapo.makeasy.id.vn/platform/api/v1'
 export const GATEWAY_URL = resolveGatewayUrl(import.meta.env.VITE_GATEWAY_URL as string | undefined, API_URL)
+
+// export const API_URL =
+//   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ||
+//   'https://api.sapo.makeasy.id.vn/platform/api/v1'
+export const USE_MOCK_AUTH =
+  import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_AUTH === "false"
+
+export const USE_MOCK_ADMIN =
+  import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_ADMIN === "true"
+

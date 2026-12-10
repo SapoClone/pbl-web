@@ -1,4 +1,5 @@
 import { CalendarDays, Download, Plus, Sparkles } from "lucide-react"
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { sectionMeta } from "./dashboard.mock"
 import type { DashboardSection } from "./dashboard.types"
@@ -81,5 +82,64 @@ export function DashboardHeader({
         )}
       </div>
     </header>
+  )
+}
+
+function OverviewDateRange({ dateRange, onApply }: { dateRange: DateRange; onApply: (range: DateRange) => void }) {
+  const [open, setOpen] = useState(false)
+  const [from, setFrom] = useState(dateRange.from)
+  const [to, setTo] = useState(dateRange.to)
+  const formatDate = (value: string) => {
+    const [year, month, day] = value.split("-")
+    return `${day}/${month}/${year}`
+  }
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-[10px] text-slate-500"
+      >
+        <CalendarDays size={13} /> {formatDate(dateRange.from)} – {formatDate(dateRange.to)}
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-2 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
+          <label className="block text-[10px] text-slate-500">
+            Từ ngày
+            <input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs text-slate-600" />
+          </label>
+          <label className="mt-3 block text-[10px] text-slate-500">
+            Đến ngày
+            <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs text-slate-600" />
+          </label>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setFrom(dateRange.from)
+                setTo(dateRange.to)
+                setOpen(false)
+              }}
+              className="rounded-md border border-slate-200 px-3 py-2 text-[10px] text-slate-600"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={!from || !to || from > to}
+              onClick={() => {
+                onApply({ from, to })
+                setOpen(false)
+              }}
+              className="rounded-md bg-[#16866f] px-3 py-2 text-[10px] font-medium text-white hover:bg-[#0f705d] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Áp dụng
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
