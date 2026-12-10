@@ -1,5 +1,5 @@
-import { useId, useState, type FormEvent } from "react"
-import { AlertTriangle, CheckCircle2, RefreshCw, X } from "lucide-react"
+import { useId, useMemo, useState, type FormEvent } from "react"
+import { AlertTriangle, CheckCircle2, RefreshCw, Search, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CatalogVariant } from "@/api/catalog/variants"
 import type { ReconciliationReport, SkuStock, StockMovement, StockThreshold, StockTransfer, Warehouse, WarehouseStock } from "@/api/inventory/stock"
@@ -9,8 +9,38 @@ const money = (value: number) => `${value.toLocaleString("vi-VN")} ₫`
 const date = (value: string) => new Date(value).toLocaleString("vi-VN")
 const variantMap = (variants: CatalogVariant[]) => new Map(variants.map((item) => [item.variantId, `${item.name}${item.label ? ` - ${item.label}` : ""} (${item.skuCode})`]))
 
-function Shell({ empty, children }: { empty: boolean; children: React.ReactNode }) {
-  return <section className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="inventory-table overflow-x-auto">{children}{empty && <p className="p-10 text-center text-sm text-slate-500">Chưa có dữ liệu.</p>}</div></section>
+const movementFilters = [
+  { value: "RECEIPT", label: "Nhập kho", types: ["RECEIPT", "RECEIPT_IN", "PURCHASE_RECEIPT", "MANUAL_RECEIPT", "RETURN_IN", "RETURN_RECEIPT"] },
+  { value: "ISSUE", label: "Xuất kho", types: ["ISSUE", "ISSUE_OUT", "MANUAL_ISSUE"] },
+  { value: "TRANSFER_OUT", label: "Chuyển đi", types: ["TRANSFER_OUT", "TRANSFER_DISPATCH"] },
+  { value: "TRANSFER_IN", label: "Chuyển đến", types: ["TRANSFER_IN", "TRANSFER_RECEIPT"] },
+  { value: "SALE", label: "Bán hàng", types: ["SALE", "SALE_COMMIT", "SALE_ISSUE"] },
+  { value: "STOCKTAKE", label: "Kiểm kho", types: ["STOCKTAKE", "STOCKTAKE_ADJUSTMENT"] },
+  { value: "ADJUSTMENT", label: "Điều chỉnh", types: ["ADJUSTMENT", "ADJUSTMENT_IN", "ADJUSTMENT_OUT", "REVERSAL"] }
+] as const
+
+const movementLabel = (type: string) => movementFilters.find((filter) => filter.types.some((item) => item === type.toUpperCase()))?.label ?? type
+
+const referenceFilters = [
+  { value: "RECEIPT", label: "Phiếu nhập", types: ["STOCK_RECEIPT", "RECEIPT", "PURCHASE_RECEIPT"] },
+  { value: "ISSUE", label: "Phiếu xuất", types: ["STOCK_ISSUE", "ISSUE"] },
+  { value: "TRANSFER", label: "Phiếu chuyển", types: ["STOCK_TRANSFER", "TRANSFER"] },
+  { value: "STOCKTAKE", label: "Phiếu kiểm", types: ["STOCK_TAKE", "STOCKTAKE"] },
+  { value: "ORDER", label: "Đơn hàng", types: ["SALE", "SALE_ORDER", "SALES_ORDER", "ORDER", "POS_ORDER"] }
+] as const
+
+const referenceLabel = (type: string | null) => type
+  ? referenceFilters.find((filter) => filter.types.some((item) => item === type.toUpperCase()))?.label ?? type
+  : "—"
+const localDateValue = (value: Date) => {
+  const year = value.getFullYear()
+  const month = String(value.getMonth() + 1).padStart(2, "0")
+  const day = String(value.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+function Shell({ empty, emptyMessage = "Chưa có dữ liệu.", children }: { empty: boolean; emptyMessage?: string; children: React.ReactNode }) {
+  return <section className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="inventory-table overflow-x-auto">{children}{empty && <p className="p-10 text-center text-sm text-slate-500">{emptyMessage}</p>}</div></section>
 }
 
 function SkuWarehouseTable({ rows, selectedWarehouseId }: { rows: WarehouseStock[]; selectedWarehouseId?: string }) {
@@ -76,10 +106,95 @@ export function SkuStockModal({ data, selectedWarehouseId, selectedWarehouseName
   )
 }
 
-export function MovementTable({ rows, variants, warehouses }: { rows: StockMovement[]; variants: CatalogVariant[]; warehouses: Warehouse[] }) {
-  const names = variantMap(variants)
-  const warehouseNames = new Map(warehouses.map((item) => [item.id, item.name]))
-  return <Shell empty={!rows.length}><table className="w-full min-w-[1100px] text-left text-sm"><thead><tr><th>Thời gian</th><th>Sản phẩm</th><th>Kho</th><th>Loại biến động</th><th>Trước</th><th>Thay đổi</th><th>Sau</th><th>Chứng từ</th><th>Lý do</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{date(row.occurredAt)}</td><td className="font-medium">{names.get(row.skuId) ?? row.skuId}</td><td>{warehouseNames.get(row.warehouseId) ?? row.warehouseId}</td><td>{row.movementType}</td><td>{qty(row.qtyBefore)}</td><td className={Number(row.qtyDelta) >= 0 ? "font-semibold text-emerald-600" : "font-semibold text-red-600"}>{Number(row.qtyDelta) > 0 ? "+" : ""}{qty(row.qtyDelta)}</td><td>{qty(row.onHandAfter)}</td><td>{row.referenceType ?? "—"}<small>{row.referenceId ? `${row.referenceId.slice(0, 8)}…` : ""}</small></td><td>{row.reason ?? "—"}</td></tr>)}</tbody></table></Shell>
+export function MovementTable({ rows, variants }: { rows: StockMovement[]; variants: CatalogVariant[] }) {
+  const [search, setSearch] = useState("")
+  const [movementFilter, setMovementFilter] = useState("ALL")
+  const [referenceFilter, setReferenceFilter] = useState("ALL")
+  const [fromDate, setFromDate] = useState("")
+  const [toDate, setToDate] = useState("")
+  const [sortBy, setSortBy] = useState("NEWEST")
+  const variantsById = useMemo(() => new Map(variants.map((item) => [item.variantId, item])), [variants])
+  const names = useMemo(() => variantMap(variants), [variants])
+  const normalizedSearch = search.trim().toLocaleLowerCase("vi")
+  const filteredRows = useMemo(() => rows.filter((row) => {
+    const selectedTypes = movementFilters.find((filter) => filter.value === movementFilter)?.types
+    if (selectedTypes && !selectedTypes.some((type) => type === row.movementType.toUpperCase())) return false
+    const selectedReferences = referenceFilters.find((filter) => filter.value === referenceFilter)?.types
+    const referenceType = row.referenceType?.toUpperCase()
+    if (selectedReferences && (!referenceType || !selectedReferences.some((type) => type === referenceType))) return false
+    const occurredAt = new Date(row.occurredAt).getTime()
+    if (fromDate && occurredAt < new Date(`${fromDate}T00:00:00`).getTime()) return false
+    if (toDate && occurredAt > new Date(`${toDate}T23:59:59.999`).getTime()) return false
+    if (!normalizedSearch) return true
+    const variant = variantsById.get(row.skuId)
+    return [variant?.name, variant?.label, variant?.skuCode, row.skuId]
+      .some((value) => value?.toLocaleLowerCase("vi").includes(normalizedSearch))
+  }).sort((left, right) => {
+    if (sortBy === "OLDEST") return new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime()
+    if (sortBy === "QUANTITY") return Math.abs(Number(right.qtyDelta)) - Math.abs(Number(left.qtyDelta))
+    if (sortBy === "COST") return Number(right.unitCost) - Number(left.unitCost)
+    return new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime()
+  }), [fromDate, movementFilter, normalizedSearch, referenceFilter, rows, sortBy, toDate, variantsById])
+
+  const selectRecentDays = (days: number) => {
+    const today = new Date()
+    const from = new Date(today)
+    from.setDate(today.getDate() - (days - 1))
+    setFromDate(localDateValue(from))
+    setToDate(localDateValue(today))
+  }
+
+  return <div className="space-y-3">
+    <section className="rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)]">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="min-w-64 flex-1 text-xs font-semibold text-slate-600">
+          Tìm kiếm sản phẩm / SKU
+          <span className="mt-1.5 flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 focus-within:border-[#16866f] focus-within:bg-white">
+            <Search aria-hidden="true" size={15} className="shrink-0 text-slate-400" />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nhập tên sản phẩm hoặc SKU" className="w-full bg-transparent text-xs font-normal text-slate-800 outline-none" />
+            {search && <button type="button" aria-label="Xóa từ khóa tìm kiếm biến động" onClick={() => setSearch("")} className="text-slate-400 hover:text-slate-600"><X size={14} /></button>}
+          </span>
+        </label>
+        <label className="min-w-48 text-xs font-semibold text-slate-600">
+          Loại biến động
+          <select aria-label="Lọc loại biến động" value={movementFilter} onChange={(event) => setMovementFilter(event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-normal text-slate-800 outline-none focus:border-[#16866f] focus:bg-white">
+            <option value="ALL">Tất cả loại biến động</option>
+            {movementFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
+          </select>
+        </label>
+        <label className="min-w-48 text-xs font-semibold text-slate-600">
+          Loại chứng từ
+          <select aria-label="Lọc loại chứng từ" value={referenceFilter} onChange={(event) => setReferenceFilter(event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-normal text-slate-800 outline-none focus:border-[#16866f] focus:bg-white">
+            <option value="ALL">Tất cả loại chứng từ</option>
+            {referenceFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
+          </select>
+        </label>
+        <label className="min-w-48 text-xs font-semibold text-slate-600">
+          Sắp xếp
+          <select aria-label="Sắp xếp biến động" value={sortBy} onChange={(event) => setSortBy(event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-normal text-slate-800 outline-none focus:border-[#16866f] focus:bg-white">
+            <option value="NEWEST">Mới nhất</option>
+            <option value="OLDEST">Cũ nhất</option>
+            <option value="QUANTITY">Số lượng thay đổi lớn nhất</option>
+            <option value="COST">Giá vốn cao nhất</option>
+          </select>
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-slate-100 pt-3">
+        <label className="text-xs font-semibold text-slate-600">Từ ngày<input aria-label="Từ ngày" type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} className="mt-1.5 block h-10 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-normal text-slate-800 outline-none focus:border-[#16866f] focus:bg-white" /></label>
+        <label className="text-xs font-semibold text-slate-600">Đến ngày<input aria-label="Đến ngày" type="date" value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} className="mt-1.5 block h-10 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-normal text-slate-800 outline-none focus:border-[#16866f] focus:bg-white" /></label>
+        <div className="flex h-10 items-center gap-1.5" aria-label="Khoảng thời gian nhanh">
+          <Button type="button" variant="outline" size="sm" onClick={() => selectRecentDays(1)}>Hôm nay</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => selectRecentDays(7)}>7 ngày</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => selectRecentDays(30)}>30 ngày</Button>
+          {(fromDate || toDate) && <Button type="button" variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate("") }}>Xóa ngày</Button>}
+        </div>
+        <span className="pb-3 text-xs text-slate-500">Hiển thị <b className="text-[#163d36]">{filteredRows.length}</b> / {rows.length} biến động</span>
+      </div>
+    </section>
+    <Shell empty={!filteredRows.length} emptyMessage={(normalizedSearch || movementFilter !== "ALL" || referenceFilter !== "ALL" || fromDate || toDate) && rows.length ? "Không tìm thấy biến động phù hợp." : undefined}>
+      <table className="w-full min-w-[1100px] text-left text-sm"><thead><tr><th>Thời gian</th><th>Sản phẩm</th><th>Loại biến động</th><th>Tồn trước</th><th>Thay đổi</th><th>Tồn sau</th><th>Giá vốn giao dịch</th><th>Chứng từ</th><th>Lý do</th></tr></thead><tbody>{filteredRows.map((row) => <tr key={row.id}><td>{date(row.occurredAt)}</td><td className="font-medium">{names.get(row.skuId) ?? row.skuId}</td><td>{movementLabel(row.movementType)}</td><td>{qty(row.qtyBefore)}</td><td className={Number(row.qtyDelta) >= 0 ? "font-semibold text-emerald-600" : "font-semibold text-red-600"}>{Number(row.qtyDelta) > 0 ? "+" : ""}{qty(row.qtyDelta)}</td><td>{qty(row.onHandAfter)}</td><td>{money(row.unitCost)}</td><td>{referenceLabel(row.referenceType)}<small>{row.referenceId ? `${row.referenceId.slice(0, 8)}…` : ""}</small></td><td>{row.reason ?? "—"}</td></tr>)}</tbody></table>
+    </Shell>
+  </div>
 }
 
 export function ThresholdTable({ rows, variants, warehouses, onEdit }: { rows: StockThreshold[]; variants: CatalogVariant[]; warehouses: Warehouse[]; onEdit: (row: StockThreshold) => void }) {
