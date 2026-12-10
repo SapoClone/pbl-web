@@ -7,11 +7,12 @@ import type { StockIssue, StockLevel, StockReceipt, StockTransfer, Stocktake, Wa
 
 export type InventoryTab = "stock" | "ledger" | "movements" | "thresholds" | "reconcile" | "receipts" | "issues" | "transfers" | "stocktakes" | "warehouses"
 export const tabs: Array<{ id: InventoryTab; label: string }> = [
-  { id: "stock", label: "Tồn kho" }, { id: "ledger", label: "Sổ kho" }, { id: "movements", label: "Biến động kho" }, { id: "thresholds", label: "Định mức" }, { id: "reconcile", label: "Đối soát" }, { id: "receipts", label: "Nhập kho" }, { id: "issues", label: "Xuất kho" }, { id: "transfers", label: "Chuyển kho" }, { id: "stocktakes", label: "Kiểm kho" }, { id: "warehouses", label: "Danh sách kho" }
+  { id: "stock", label: "Tồn kho" }, { id: "movements", label: "Biến động kho" }, { id: "thresholds", label: "Định mức" }, { id: "reconcile", label: "Đối soát" }, { id: "receipts", label: "Nhập kho" }, { id: "issues", label: "Xuất kho" }, { id: "transfers", label: "Chuyển kho" }, { id: "stocktakes", label: "Kiểm kho" }, { id: "warehouses", label: "Danh sách kho" }
 ]
 
 const quantity = (value?: string | number | null) => Number(value ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 3 })
 const money = (value?: number | null) => value == null ? "—" : `${value.toLocaleString("vi-VN")} ₫`
+const STOCK_PAGE_SIZE = 10
 const date = (value?: string | null) => value ? new Date(value).toLocaleString("vi-VN") : "—"
 const statusLabels: Record<string, string> = { DRAFT: "Nháp", PENDING_APPROVAL: "Chờ duyệt", POSTED: "Đã ghi sổ", CANCELLED: "Đã hủy", DISPATCHED: "Đang chuyển", PARTIALLY_RECEIVED: "Nhận một phần", RECEIVED: "Đã nhận", COUNTING: "Đang kiểm", APPROVED: "Đã duyệt", ACTIVE: "Hoạt động", INACTIVE: "Ngừng hoạt động" }
 
@@ -47,6 +48,7 @@ export function StockTable({ rows, loading = false, onSelectSku, onEditThreshold
   const [level, setLevel] = useState<"all" | StockLevel["level"]>("all")
   const [sortBy, setSortBy] = useState<"name" | "onHand" | "available" | "inTransit" | "avgUnitCost" | "valuationAmount">("name")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc")
+  const [currentPage, setCurrentPage] = useState(1)
   const normalizedSearch = search.trim().toLocaleLowerCase("vi")
   const filteredRows = useMemo(() => {
     const result = rows.filter((item) => {
@@ -63,7 +65,12 @@ export function StockTable({ rows, loading = false, onSelectSku, onEditThreshold
       return sortDirection === "asc" ? comparison : -comparison
     })
   }, [level, normalizedSearch, rows, sortBy, sortDirection])
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / STOCK_PAGE_SIZE))
+  const safePage = Math.min(currentPage, totalPages)
+  const firstVisibleIndex = (safePage - 1) * STOCK_PAGE_SIZE
+  const paginatedRows = filteredRows.slice(firstVisibleIndex, firstVisibleIndex + STOCK_PAGE_SIZE)
   useEffect(() => { onVisibleRowsChange?.(filteredRows) }, [filteredRows, onVisibleRowsChange])
+  useEffect(() => { setCurrentPage(1) }, [level, normalizedSearch, rows, sortBy, sortDirection])
   const filtering = Boolean(normalizedSearch) || level !== "all"
   const clearFilters = () => { setSearch(""); setLevel("all") }
 
@@ -110,7 +117,7 @@ export function StockTable({ rows, loading = false, onSelectSku, onEditThreshold
           </Button>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
-          <span>Hiển thị <b className="text-[#163d36]">{filteredRows.length}</b> / {rows.length} SKU</span>
+          <span>{filteredRows.length > 0 ? <>Hiển thị <b className="text-[#163d36]">{firstVisibleIndex + 1}–{firstVisibleIndex + paginatedRows.length}</b> trong {filteredRows.length} SKU</> : <>Hiển thị <b className="text-[#163d36]">0</b> / {rows.length} SKU</>}</span>
           {filtering && <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 font-semibold text-[#16866f] hover:underline"><X size={13} /> Xóa bộ lọc</button>}
         </div>
       </section>
@@ -134,7 +141,7 @@ export function StockTable({ rows, loading = false, onSelectSku, onEditThreshold
           <col className="w-[10%]" />
         </colgroup>
         <thead><tr>{["Sản phẩm", "SKU / Barcode", "Tồn thực tế", "Đang giữ", "Khả dụng", "Đang chuyển", "Giá vốn BQ", "Giá trị tồn", "Định mức", "Trạng thái"].map((label) => <th key={label} className={label === "Trạng thái" ? "sticky right-0 z-20 min-w-36 border-l border-slate-200 bg-slate-50 shadow-[-8px_0_12px_-12px_rgba(15,23,42,0.45)]" : label === "Giá vốn BQ" || label === "Đang giữ" ? "!pl-5 border-l border-slate-200/70" : undefined}>{label}</th>)}</tr></thead>
-        <tbody>{filteredRows.map((item) => {
+        <tbody>{paginatedRows.map((item) => {
           const name = item.name ?? "Chưa đồng bộ tên"
           return (
             <tr key={`${item.branchId}-${item.variantId}`} className="group">
@@ -169,6 +176,13 @@ export function StockTable({ rows, loading = false, onSelectSku, onEditThreshold
         })}</tbody>
       </table>
       </TableShell>
+      {filteredRows.length > 0 && <nav aria-label="Phân trang tồn kho" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 text-xs text-slate-600">
+        <span>Trang <b className="text-[#163d36]">{safePage}</b> / {totalPages} · {STOCK_PAGE_SIZE} SKU mỗi trang</span>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={safePage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} className="rounded-lg">Trang trước</Button>
+          <Button type="button" variant="outline" size="sm" disabled={safePage >= totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))} className="rounded-lg">Trang sau</Button>
+        </div>
+      </nav>}
     </div>
   )
 }

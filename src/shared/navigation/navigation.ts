@@ -40,7 +40,6 @@ export const navigation: NavigationItem[] = [
       { label: "Xuất kho", tab: "issues" },
       { label: "Chuyển kho", tab: "transfers" },
       { label: "Kiểm kho", tab: "stocktakes" },
-      { label: "Sổ kho", tab: "ledger" },
       { label: "Biến động kho", tab: "movements" },
       { label: "Định mức tồn", tab: "thresholds" },
       { label: "Đối soát", tab: "reconcile" },

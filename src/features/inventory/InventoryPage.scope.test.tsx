@@ -119,23 +119,28 @@ describe("Tổng quan tồn kho", () => {
     expect(within(inTransitMetric).getByText("6")).toBeVisible()
     const stockValueMetric = screen.getByText("Tổng giá trị tồn", { selector: "p" }).closest("section")!
     expect(within(stockValueMetric).getByText(/1\.911\s*₫/)).toBeVisible()
+    expect(screen.getByRole("navigation", { name: "Phân trang tồn kho" })).toHaveTextContent("Trang 1 / 11 · 10 SKU mỗi trang")
+    const tableSearch = screen.getByRole("textbox", { name: /Tìm trong bảng tồn kho/ })
+    fireEvent.change(tableSearch, { target: { value: "SKU1" } })
     const updatedMainRow = screen.getByText("Sản phẩm chung").closest("tr")!
     expect(within(updatedMainRow).getByRole("cell", { name: "23" })).toBeVisible()
     expect(within(updatedMainRow).getByRole("cell", { name: "6" })).toBeVisible()
     expect(within(updatedMainRow).getByRole("cell", { name: /37\s*₫/ })).toBeVisible()
     expect(within(updatedMainRow).getByRole("cell", { name: /851\s*₫/ })).toBeVisible()
-    const tableSearch = screen.getByRole("textbox", { name: /Tìm trong bảng tồn kho/ })
     fireEvent.change(tableSearch, { target: { value: "SKU-LAST" } })
     expect(await screen.findByText("Sản phẩm trang hai")).toBeVisible()
     expect(screen.queryByText("Sản phẩm chung")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Xóa từ khóa tìm kiếm" }))
+    fireEvent.change(tableSearch, { target: { value: "SKU1" } })
     expect(await screen.findByText("Sản phẩm chung")).toBeVisible()
     const levelFilter = screen.getByRole("combobox", { name: "Trạng thái" })
     expect(within(screen.getByRole("combobox", { name: "Sắp xếp theo" })).getByRole("option", { name: "Giá vốn BQ" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Xóa từ khóa tìm kiếm" }))
     fireEvent.change(levelFilter, { target: { value: "out_of_stock" } })
     expect(await screen.findByText("Sản phẩm chỉ có định mức")).toBeVisible()
     expect(screen.queryByText("Sản phẩm chung")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Xóa bộ lọc" }))
+    fireEvent.change(tableSearch, { target: { value: "SKU1" } })
     expect(await screen.findByText("Sản phẩm chung")).toBeVisible()
     fireEvent.click(within(screen.getByText("Sản phẩm chung").closest("tr")!).getByRole("button", { name: "Sản phẩm chung" }))
     const detail = await screen.findByRole("dialog", { name: "Chi tiết tồn kho theo SKU" })
@@ -151,6 +156,7 @@ describe("Tổng quan tồn kho", () => {
     expect(get.mock.calls.some(([url]) => url === "/inventory/api/v1/stocks/sku1")).toBe(true)
     fireEvent.click(within(detail).getByRole("button", { name: "Đóng" }))
     expect(screen.queryByRole("dialog", { name: "Chi tiết tồn kho theo SKU" })).toBeNull()
+    fireEvent.change(tableSearch, { target: { value: "SKU-MIN" } })
     const thresholdRow = screen.getByText("Sản phẩm chỉ có định mức").closest("tr")!
     expect(within(thresholdRow).getByRole("cell", { name: /Tối thiểu 5.*Tối đa —/ })).toBeVisible()
     expect(within(thresholdRow).getByText("Hết hàng")).toBeVisible()
@@ -257,5 +263,159 @@ describe("Tổng quan tồn kho", () => {
     expect(await screen.findByRole("cell", { name: "33" })).toBeVisible()
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stocks", withParams({ warehouseId: "QUARANTINE1" }))
 
+  })
+
+  it("scopes stock movements to the selected branch warehouse and hides overview metrics", async () => {
+    route.tab = "ledger"
+    vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), branch("B"), branch("C")] })
+    const movementVariant = variant("movement-sku", "SKU-MOVE-01", "Sản phẩm biến động")
+    const saleVariant = variant("sale-sku", "SKU-SALE-01", "Sản phẩm bán hàng")
+    vi.mocked(listActiveVariants).mockResolvedValue([movementVariant, saleVariant])
+    const warehouses = [
+      warehouse("A2", "A", false), warehouse("A1", "A", true),
+      warehouse("B1", "B", true), warehouse("C1", "C", true, "INACTIVE")
+    ]
+    const get = vi.mocked(gatewayClient.get)
+    get.mockImplementation(async (url, config) => {
+      const { branchId, warehouseId } = config?.params ?? {}
+      if (url.endsWith("/warehouses")) return { data: branchId ? warehouses.filter((row) => row.branchId === branchId) : warehouses }
+      if (url.endsWith("/stock-movements")) return { data: {
+        data: [{
+          id: `movement-${warehouseId}`,
+          warehouseId,
+          skuId: movementVariant.variantId,
+          movementType: "RECEIPT",
+          qtyBefore: "0",
+          qtyDelta: "5",
+          onHandAfter: "5",
+          reservedAfter: "0",
+          unitCost: 30_000,
+          avgCostAfter: 30_000,
+          referenceType: "stock_receipt",
+          referenceId: null,
+          reason: "Nhập thử",
+          occurredAt: "2026-12-10T00:00:00Z",
+          createdAt: "2026-12-10T00:00:00Z"
+        }, {
+          id: `sale-${warehouseId}`,
+          warehouseId,
+          skuId: saleVariant.variantId,
+          movementType: "SALE_COMMIT",
+          qtyBefore: "5",
+          qtyDelta: "-1",
+          onHandAfter: "4",
+          reservedAfter: "0",
+          unitCost: 20_000,
+          avgCostAfter: 20_000,
+          referenceType: "sale",
+          referenceId: null,
+          reason: "Bán tại quầy",
+          occurredAt: "2026-12-10T01:00:00Z",
+          createdAt: "2026-12-10T01:00:00Z"
+        }],
+        pagination: { currentPage: 1, totalPages: 1, totalRecords: 2, limit: 100 }
+      } }
+      throw new Error(`Request outside movement scope: ${url} ${warehouseId ?? ""}`)
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><InventoryPage /></QueryClientProvider>)
+
+    const branchSelect = screen.getByRole("combobox", { name: /Chi nhánh/ })
+    const warehouseSelect = screen.getByRole("combobox", { name: /Kho thao tác/ })
+    expect(screen.queryByRole("tab", { name: "Sổ kho" })).toBeNull()
+    expect(screen.getByRole("tab", { name: "Biến động kho" })).toHaveAttribute("aria-selected", "true")
+    await waitFor(() => expect(warehouseSelect).toHaveValue("A1"))
+    expect(within(warehouseSelect).getByRole("option", { name: /A1/ })).toBeVisible()
+    expect(within(warehouseSelect).getByRole("option", { name: /A2/ })).toBeVisible()
+    expect(within(warehouseSelect).queryByRole("option", { name: /B1/ })).toBeNull()
+    expect(screen.queryByText("Tồn thực tế", { selector: "p" })).toBeNull()
+    expect(screen.queryByRole("columnheader", { name: "Kho" })).toBeNull()
+    expect(screen.getByRole("columnheader", { name: "Giá vốn giao dịch" })).toBeVisible()
+    expect(screen.queryByRole("columnheader", { name: "Đang giữ sau" })).toBeNull()
+    expect(screen.queryByRole("columnheader", { name: "Giá vốn BQ sau" })).toBeNull()
+    expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-movements", withParams({ warehouseId: "A1", page: 1, limit: 100 }))
+    expect(get.mock.calls.some(([url]) => url.endsWith("/ledger-entries"))).toBe(false)
+    expect(get.mock.calls.some(([url]) => url.endsWith("/stock/summary"))).toBe(false)
+
+    const searchInput = screen.getByRole("textbox", { name: /Tìm kiếm sản phẩm \/ SKU/ })
+    expect(await screen.findByText(/Sản phẩm biến động/)).toBeVisible()
+    fireEvent.change(searchInput, { target: { value: "Sản phẩm biến động" } })
+    expect(screen.getByText(/Sản phẩm biến động/)).toBeVisible()
+    fireEvent.change(searchInput, { target: { value: "sku-move-01" } })
+    expect(screen.getByText(/Sản phẩm biến động/)).toBeVisible()
+    fireEvent.change(searchInput, { target: { value: "không tồn tại" } })
+    expect(screen.queryByText(/Sản phẩm biến động/)).toBeNull()
+    expect(screen.getByText("Không tìm thấy biến động phù hợp.")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Xóa từ khóa tìm kiếm biến động" }))
+    expect(screen.getByText(/Sản phẩm biến động/)).toBeVisible()
+
+    const movementTypeSelect = screen.getByRole("combobox", { name: "Lọc loại biến động" })
+    expect(within(movementTypeSelect).getByRole("option", { name: "Nhập kho" })).toBeVisible()
+    expect(within(movementTypeSelect).getByRole("option", { name: "Xuất kho" })).toBeVisible()
+    expect(within(movementTypeSelect).getByRole("option", { name: "Chuyển đi" })).toBeVisible()
+    expect(within(movementTypeSelect).getByRole("option", { name: "Chuyển đến" })).toBeVisible()
+    expect(within(movementTypeSelect).getByRole("option", { name: "Bán hàng" })).toBeVisible()
+    expect(within(movementTypeSelect).getByRole("option", { name: "Kiểm kho" })).toBeVisible()
+    expect(within(movementTypeSelect).getByRole("option", { name: "Điều chỉnh" })).toBeVisible()
+    fireEvent.change(movementTypeSelect, { target: { value: "SALE" } })
+    expect(screen.getByText(/Sản phẩm bán hàng/)).toBeVisible()
+    expect(screen.queryByText(/Sản phẩm biến động/)).toBeNull()
+    fireEvent.change(movementTypeSelect, { target: { value: "RECEIPT" } })
+    expect(screen.getByText(/Sản phẩm biến động/)).toBeVisible()
+    expect(screen.queryByText(/Sản phẩm bán hàng/)).toBeNull()
+    fireEvent.change(movementTypeSelect, { target: { value: "ALL" } })
+
+    const referenceTypeSelect = screen.getByRole("combobox", { name: "Lọc loại chứng từ" })
+    expect(within(referenceTypeSelect).getByRole("option", { name: "Phiếu nhập" })).toBeVisible()
+    expect(within(referenceTypeSelect).getByRole("option", { name: "Phiếu xuất" })).toBeVisible()
+    expect(within(referenceTypeSelect).getByRole("option", { name: "Phiếu chuyển" })).toBeVisible()
+    expect(within(referenceTypeSelect).getByRole("option", { name: "Phiếu kiểm" })).toBeVisible()
+    expect(within(referenceTypeSelect).getByRole("option", { name: "Đơn hàng" })).toBeVisible()
+    fireEvent.change(referenceTypeSelect, { target: { value: "ORDER" } })
+    expect(screen.getByText(/Sản phẩm bán hàng/)).toBeVisible()
+    expect(screen.queryByText(/Sản phẩm biến động/)).toBeNull()
+    fireEvent.change(referenceTypeSelect, { target: { value: "RECEIPT" } })
+    expect(screen.getByText(/Sản phẩm biến động/)).toBeVisible()
+    fireEvent.change(referenceTypeSelect, { target: { value: "ALL" } })
+
+    const fromDate = screen.getByLabelText("Từ ngày")
+    const toDate = screen.getByLabelText("Đến ngày")
+    fireEvent.change(fromDate, { target: { value: "2026-12-10" } })
+    fireEvent.change(toDate, { target: { value: "2026-12-10" } })
+    expect(screen.getByText(/Sản phẩm biến động/)).toBeVisible()
+    expect(screen.getByText(/Sản phẩm bán hàng/)).toBeVisible()
+    fireEvent.change(toDate, { target: { value: "2026-12-11" } })
+    fireEvent.change(fromDate, { target: { value: "2026-12-11" } })
+    expect(screen.getByText("Không tìm thấy biến động phù hợp.")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Xóa ngày" }))
+    expect(screen.getByText(/Sản phẩm biến động/)).toBeVisible()
+    expect(screen.getByRole("button", { name: "Hôm nay" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "7 ngày" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "30 ngày" })).toBeVisible()
+
+    const sorting = screen.getByRole("combobox", { name: "Sắp xếp biến động" })
+    expect(within(sorting).getByRole("option", { name: "Mới nhất" })).toBeVisible()
+    expect(within(sorting).getByRole("option", { name: "Cũ nhất" })).toBeVisible()
+    expect(within(sorting).getByRole("option", { name: "Số lượng thay đổi lớn nhất" })).toBeVisible()
+    expect(within(sorting).getByRole("option", { name: "Giá vốn cao nhất" })).toBeVisible()
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("Sản phẩm bán hàng")
+    fireEvent.change(sorting, { target: { value: "OLDEST" } })
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("Sản phẩm biến động")
+    fireEvent.change(sorting, { target: { value: "QUANTITY" } })
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("Sản phẩm biến động")
+    fireEvent.change(sorting, { target: { value: "COST" } })
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("Sản phẩm biến động")
+
+    fireEvent.change(branchSelect, { target: { value: "B" } })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("B1"))
+    expect(within(warehouseSelect).getByRole("option", { name: /B1/ })).toBeVisible()
+    expect(within(warehouseSelect).queryByRole("option", { name: /A1/ })).toBeNull()
+    expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-movements", withParams({ warehouseId: "B1", page: 1, limit: 100 }))
+
+    const callsBeforeEmptyBranch = get.mock.calls.length
+    fireEvent.change(branchSelect, { target: { value: "C" } })
+    await screen.findByText("Chi nhánh này chưa có kho đang hoạt động.")
+    expect(get.mock.calls.slice(callsBeforeEmptyBranch).some(([url]) => url.endsWith("/stock-movements"))).toBe(false)
   })
 })
