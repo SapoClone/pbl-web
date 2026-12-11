@@ -239,10 +239,17 @@ export type UpdateCatalogProductInput = {
   imageIds?: string[]
 }
 
-export const listProductVariants = async (params?: { q?: string; page?: number; limit?: number }) => {
+export const listProductVariants = async (params?: { q?: string; page?: number; limit?: number; ids?: string }, signal?: AbortSignal) => {
   const { data } = await gatewayClient.get<VariantListResponse>("/catalog/api/v1/variants", {
-    params: { page: 1, limit: 100, ...params }
+    params: { page: 1, limit: 100, ...params }, signal
   })
+  return data
+}
+
+export const lookupCatalogProduct = async (params: { sku: string } | { barcode: string }) => {
+  const { data } = await gatewayClient.get<{ variant: CatalogVariant; product: CatalogProduct }>(
+    "/catalog/api/v1/products/lookup", { params }
+  )
   return data
 }
 
