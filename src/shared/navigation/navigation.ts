@@ -33,18 +33,7 @@ export const navigation: NavigationItem[] = [
   {
     label: "Tồn kho",
     icon: Warehouse,
-    to: "/inventory", permission: "inventory.view",
-    children: [
-      { label: "Tổng quan tồn kho", tab: "stock" },
-      { label: "Nhập kho", tab: "receipts" },
-      { label: "Xuất kho", tab: "issues" },
-      { label: "Chuyển kho", tab: "transfers" },
-      { label: "Kiểm kho", tab: "stocktakes" },
-      { label: "Biến động kho", tab: "movements" },
-      { label: "Định mức tồn", tab: "thresholds" },
-      { label: "Đối soát", tab: "reconcile" },
-      { label: "Danh sách kho", tab: "warehouses" }
-    ]
+    to: "/inventory", permission: "inventory.view"
   },
   { label: "Đơn hàng", icon: ClipboardList, to: "/orders", permission: "orders.view" },
   { label: "Bán tại quầy", icon: Monitor, to: "/pos", permission: "pos.view" },
