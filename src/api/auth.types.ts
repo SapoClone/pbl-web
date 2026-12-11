@@ -3,9 +3,11 @@ export type AuthTokens = {
   accessToken: string
   refreshToken: string
   tokenExpires: number
+  authScope?: "tenant" | "admin"
+  admin?: Record<string, unknown>
   isDemo?: boolean
   tenantId?: string | null
-  tenants: Array<{
+  tenants?: Array<{
     id: string
     name: string
     subdomain?: string

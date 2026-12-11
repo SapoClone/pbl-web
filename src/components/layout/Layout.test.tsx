@@ -76,4 +76,13 @@ describe("page access by permission", () => {
     render(<Layout><p>login form</p></Layout>)
     expect(screen.getByText("login form")).toBeTruthy()
   })
+
+  it("does not wrap admin pages in the tenant layout", () => {
+    signIn(["*"])
+    pathname = "/admin/plans"
+    render(<Layout><p>admin page</p></Layout>)
+    expect(screen.getByText("admin page")).toBeTruthy()
+    expect(screen.queryByRole("navigation", { name: "sidebar" })).toBeNull()
+    expect(screen.queryByRole("banner")).toBeNull()
+  })
 })

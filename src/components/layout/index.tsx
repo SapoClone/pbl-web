@@ -15,7 +15,8 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
     "/register",
     "/forgot-password",
     "/reset-password",
-    "/onboarding-tenant"
+    "/onboarding-tenant",
+    "/admin/login"
   ].includes(pathname)
 
   const { can } = usePermissions()
@@ -41,7 +42,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
     })
   }
 
-  if (isAuthPage) return <>{children}</>
+  if (isAuthPage || pathname.startsWith("/admin/")) return <>{children}</>
 
   return (
     <div className="flex min-h-screen bg-slate-50/60 selection:bg-[#16866f]/20 selection:text-[#163d36]">
