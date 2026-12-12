@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type FormEvent } from "react"
+import { useEffect, useId, useMemo, useState, type FormEvent } from "react"
 import { AlertTriangle, CheckCircle2, RefreshCw, Search, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CatalogVariant } from "@/api/catalog/variants"
@@ -8,6 +8,7 @@ const qty = (value: string | number | null | undefined) => Number(value ?? 0).to
 const money = (value: number) => `${value.toLocaleString("vi-VN")} ₫`
 const date = (value: string) => new Date(value).toLocaleString("vi-VN")
 const variantMap = (variants: CatalogVariant[]) => new Map(variants.map((item) => [item.variantId, `${item.name}${item.label ? ` - ${item.label}` : ""} (${item.skuCode})`]))
+const TABLE_PAGE_SIZE = 10
 
 const movementFilters = [
   {
@@ -90,6 +91,13 @@ function Shell({ empty, emptyMessage = "Chưa có dữ liệu.", children }: { e
       </div>
     </section>
   )
+}
+
+function TablePagination({ label, page, totalItems, itemLabel, onChange }: { label: string; page: number; totalItems: number; itemLabel: string; onChange: (page: number) => void }) {
+  if (totalItems === 0) return null
+  const totalPages = Math.max(1, Math.ceil(totalItems / TABLE_PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+  return <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 text-xs text-slate-600"><span>Trang <b className="text-[#163d36]">{safePage}</b> / {totalPages} · {TABLE_PAGE_SIZE} {itemLabel} mỗi trang</span><div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" disabled={safePage <= 1} onClick={() => onChange(Math.max(1, safePage - 1))}>Trang trước</Button><Button type="button" variant="outline" size="sm" disabled={safePage >= totalPages} onClick={() => onChange(Math.min(totalPages, safePage + 1))}>Trang sau</Button></div></nav>
 }
 
 function SkuWarehouseTable({ rows, selectedWarehouseId }: { rows: WarehouseStock[]; selectedWarehouseId?: string }) {
@@ -182,6 +190,7 @@ export function MovementTable({ rows, variants }: { rows: StockMovement[]; varia
   const [fromDate, setFromDate] = useState("")
   const [toDate, setToDate] = useState("")
   const [sortBy, setSortBy] = useState("NEWEST")
+  const [currentPage, setCurrentPage] = useState(1)
   const variantsById = useMemo(() => new Map(variants.map((item) => [item.variantId, item])), [variants])
   const names = useMemo(() => variantMap(variants), [variants])
   const normalizedSearch = search.trim().toLocaleLowerCase("vi")
@@ -209,6 +218,10 @@ export function MovementTable({ rows, variants }: { rows: StockMovement[]; varia
         }),
     [fromDate, movementFilter, normalizedSearch, referenceFilter, rows, sortBy, toDate, variantsById]
   )
+  const movementTotalPages = Math.max(1, Math.ceil(filteredRows.length / TABLE_PAGE_SIZE))
+  const movementPage = Math.min(currentPage, movementTotalPages)
+  const paginatedRows = filteredRows.slice((movementPage - 1) * TABLE_PAGE_SIZE, movementPage * TABLE_PAGE_SIZE)
+  useEffect(() => { setCurrentPage(1) }, [fromDate, movementFilter, normalizedSearch, referenceFilter, sortBy, toDate])
 
   const selectRecentDays = (days: number) => {
     const today = new Date()
@@ -299,9 +312,6 @@ export function MovementTable({ rows, variants }: { rows: StockMovement[]; varia
               </Button>
             )}
           </div>
-          <span className="pb-3 text-xs text-slate-500">
-            Hiển thị <b className="text-[#163d36]">{filteredRows.length}</b> / {rows.length} biến động
-          </span>
         </div>
       </section>
       <Shell empty={!filteredRows.length} emptyMessage={(normalizedSearch || movementFilter !== "ALL" || referenceFilter !== "ALL" || fromDate || toDate) && rows.length ? "Không tìm thấy biến động phù hợp." : undefined}>
@@ -320,7 +330,7 @@ export function MovementTable({ rows, variants }: { rows: StockMovement[]; varia
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((row) => (
+            {paginatedRows.map((row) => (
               <tr key={row.id}>
                 <td>{date(row.occurredAt)}</td>
                 <td className="font-medium">{names.get(row.skuId) ?? row.skuId}</td>
@@ -342,6 +352,7 @@ export function MovementTable({ rows, variants }: { rows: StockMovement[]; varia
           </tbody>
         </table>
       </Shell>
+      <TablePagination label="Phân trang biến động kho" page={movementPage} totalItems={filteredRows.length} itemLabel="dòng" onChange={setCurrentPage} />
     </div>
   )
 }
@@ -350,6 +361,7 @@ export function ThresholdTable({ rows, variants, warehouses, onEdit }: { rows: S
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState("ALL")
   const [sortBy, setSortBy] = useState("NAME")
+  const [currentPage, setCurrentPage] = useState(1)
   const variantsById = useMemo(() => new Map(variants.map((item) => [item.variantId, item])), [variants])
   const names = useMemo(() => variantMap(variants), [variants])
   const warehouseNames = useMemo(() => new Map(warehouses.map((item) => [item.id, item.name])), [warehouses])
@@ -371,6 +383,10 @@ export function ThresholdTable({ rows, variants, warehouses, onEdit }: { rows: S
         }),
     [names, normalizedSearch, rows, sortBy, status, variantsById]
   )
+  const thresholdTotalPages = Math.max(1, Math.ceil(filteredRows.length / TABLE_PAGE_SIZE))
+  const thresholdPage = Math.min(currentPage, thresholdTotalPages)
+  const paginatedRows = filteredRows.slice((thresholdPage - 1) * TABLE_PAGE_SIZE, thresholdPage * TABLE_PAGE_SIZE)
+  useEffect(() => { setCurrentPage(1) }, [normalizedSearch, sortBy, status])
   const hasFilters = Boolean(search) || status !== "ALL" || sortBy !== "NAME"
 
   return (
@@ -419,9 +435,6 @@ export function ThresholdTable({ rows, variants, warehouses, onEdit }: { rows: S
               Xóa bộ lọc
             </Button>
           )}
-          <span className="pb-3 text-xs text-slate-500">
-            Hiển thị <b className="text-[#163d36]">{filteredRows.length}</b> / {rows.length} định mức
-          </span>
         </div>
       </section>
       <Shell empty={!filteredRows.length} emptyMessage={hasFilters && rows.length ? "Không tìm thấy định mức phù hợp." : undefined}>
@@ -438,7 +451,7 @@ export function ThresholdTable({ rows, variants, warehouses, onEdit }: { rows: S
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((row) => (
+            {paginatedRows.map((row) => (
               <tr key={row.id}>
                 <td className="font-medium">{names.get(row.skuId) ?? row.skuId}</td>
                 <td>{warehouseNames.get(row.warehouseId) ?? row.warehouseId}</td>
@@ -464,11 +477,12 @@ export function ThresholdTable({ rows, variants, warehouses, onEdit }: { rows: S
           </tbody>
         </table>
       </Shell>
+      <TablePagination label="Phân trang định mức" page={thresholdPage} totalItems={filteredRows.length} itemLabel="dòng" onChange={setCurrentPage} />
     </div>
   )
 }
 
-export function ThresholdForm({ branchName, warehouse, branchWarehouses, existingThresholds, checkingExisting, variants, initial, pending, error, onClose, onSubmit }: { branchName: string; warehouse: Warehouse; branchWarehouses: Warehouse[]; existingThresholds: StockThreshold[]; checkingExisting: boolean; variants: CatalogVariant[]; initial?: StockThreshold | null; pending: boolean; error?: string; onClose: () => void; onSubmit: (value: { skuId: string; minQty: string; maxQty?: string | null; applyToAll: boolean }) => Promise<void> }) {
+export function ThresholdForm({ branchName, warehouse, branchWarehouses, allowApplyToAll = true, existingThresholds, checkingExisting, variants, initial, pending, error, onClose, onSubmit }: { branchName: string; warehouse: Warehouse; branchWarehouses: Warehouse[]; allowApplyToAll?: boolean; existingThresholds: StockThreshold[]; checkingExisting: boolean; variants: CatalogVariant[]; initial?: StockThreshold | null; pending: boolean; error?: string; onClose: () => void; onSubmit: (value: { skuId: string; minQty: string; maxQty?: string | null; applyToAll: boolean }) => Promise<void> }) {
   const [skuId, setSkuId] = useState(initial?.skuId ?? "")
   const initialVariant = variants.find((item) => item.variantId === initial?.skuId)
   const variantText = (item: CatalogVariant) => `${item.name}${item.label ? ` - ${item.label}` : ""} (${item.skuCode})`
@@ -577,10 +591,12 @@ export function ThresholdForm({ branchName, warehouse, branchWarehouses, existin
         <Field label="Tồn tối đa">
           <input min="0" step="0.001" type="number" value={maxQty} onChange={(e) => setMaxQty(e.target.value)} />
         </Field>
-        <label className="flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-sm text-[#163d36] sm:col-span-2">
-          <input className="mt-0.5" type="checkbox" checked={applyToAll} onChange={(event) => setApplyToAll(event.target.checked)} />
-          <b>Áp dụng cho tất cả kho của chi nhánh hiện tại</b>
-        </label>
+        {allowApplyToAll && (
+          <label className="flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-sm text-[#163d36] sm:col-span-2">
+            <input className="mt-0.5" type="checkbox" checked={applyToAll} onChange={(event) => setApplyToAll(event.target.checked)} />
+            <b>Áp dụng cho tất cả kho của chi nhánh hiện tại</b>
+          </label>
+        )}
         {skuId && checkingExisting && (
           <p role="status" className="text-xs text-slate-500 sm:col-span-2">
             Đang kiểm tra định mức hiện có...

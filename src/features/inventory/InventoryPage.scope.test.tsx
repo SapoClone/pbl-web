@@ -49,6 +49,7 @@ describe("Tổng quan tồn kho", () => {
 
     const warehouses = [
       warehouse("A2", "A", false), warehouse("A1", "A", true),
+      { ...warehouse("A-QUARANTINE", "A", false), kind: "QUARANTINE" as const },
       warehouse("B0", "B", true, "INACTIVE"), warehouse("B1", "B", false), warehouse("C1", "C", true, "INACTIVE")
     ]
     const fillers = Array.from({ length: 99 }, (_, index) => variant(`extra-${index}`, `EXTRA-${index}`, `Dòng thêm ${index}`))
@@ -108,6 +109,7 @@ describe("Tổng quan tồn kho", () => {
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/warehouses", withParams({ branchId: "A" }))
     const warehouseSelect = screen.getByRole("combobox", { name: /Kho thao tác/ })
     expect(warehouseSelect).toHaveValue("A1")
+    expect(within(warehouseSelect).queryByRole("option", { name: /A-QUARANTINE/ })).toBeNull()
     expect(within(warehouseSelect).queryByRole("option", { name: /B1/ })).toBeNull()
 
     fireEvent.change(warehouseSelect, { target: { value: "A2" } })
@@ -273,6 +275,8 @@ describe("Tổng quan tồn kho", () => {
     vi.mocked(listActiveVariants).mockResolvedValue([movementVariant, saleVariant])
     const warehouses = [
       warehouse("A2", "A", false), warehouse("A1", "A", true),
+      { ...warehouse("A-QUARANTINE", "A", false), kind: "QUARANTINE" as const },
+      { ...warehouse("SHARED-QUARANTINE", "A", false), branchId: null, kind: "QUARANTINE" as const },
       warehouse("B1", "B", true), warehouse("C1", "C", true, "INACTIVE")
     ]
     const get = vi.mocked(gatewayClient.get)
@@ -312,8 +316,14 @@ describe("Tổng quan tồn kho", () => {
           reason: "Bán tại quầy",
           occurredAt: "2026-12-10T01:00:00Z",
           createdAt: "2026-12-10T01:00:00Z"
-        }],
-        pagination: { currentPage: 1, totalPages: 1, totalRecords: 2, limit: 100 }
+        }, ...Array.from({ length: 9 }, (_, index) => ({
+          id: `filler-movement-${warehouseId}-${index}`, warehouseId, skuId: `FILLER-MOVEMENT-${index}`,
+          movementType: "ADJUSTMENT", qtyBefore: "1", qtyDelta: "1", onHandAfter: "2", reservedAfter: "0",
+          unitCost: 1_000, avgCostAfter: 1_000, referenceType: "adjustment", referenceId: null, reason: "Dòng phân trang",
+          occurredAt: "2026-12-10T00:00:00Z",
+          createdAt: "2026-12-10T00:00:00Z"
+        }))],
+        pagination: { currentPage: 1, totalPages: 1, totalRecords: 11, limit: 100 }
       } }
       throw new Error(`Request outside movement scope: ${url} ${warehouseId ?? ""}`)
     })
@@ -328,6 +338,7 @@ describe("Tổng quan tồn kho", () => {
     await waitFor(() => expect(warehouseSelect).toHaveValue("A1"))
     expect(within(warehouseSelect).getByRole("option", { name: /A1/ })).toBeVisible()
     expect(within(warehouseSelect).getByRole("option", { name: /A2/ })).toBeVisible()
+    expect(within(warehouseSelect).queryByRole("option", { name: /A-QUARANTINE/ })).toBeNull()
     expect(within(warehouseSelect).queryByRole("option", { name: /B1/ })).toBeNull()
     expect(screen.queryByText("Tồn thực tế", { selector: "p" })).toBeNull()
     expect(screen.queryByRole("columnheader", { name: "Kho" })).toBeNull()
@@ -337,6 +348,12 @@ describe("Tổng quan tồn kho", () => {
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-movements", withParams({ warehouseId: "A1", page: 1, limit: 100 }))
     expect(get.mock.calls.some(([url]) => url.endsWith("/ledger-entries"))).toBe(false)
     expect(get.mock.calls.some(([url]) => url.endsWith("/stock/summary"))).toBe(false)
+    const movementPagination = screen.getByRole("navigation", { name: "Phân trang biến động kho" })
+    expect(movementPagination).toHaveTextContent("Trang 1 / 2 · 10 dòng mỗi trang")
+    fireEvent.click(within(movementPagination).getByRole("button", { name: "Trang sau" }))
+    await waitFor(() => expect(movementPagination).toHaveTextContent("Trang 2 / 2"))
+    fireEvent.click(within(movementPagination).getByRole("button", { name: "Trang trước" }))
+    await waitFor(() => expect(movementPagination).toHaveTextContent("Trang 1 / 2"))
 
     const searchInput = screen.getByRole("textbox", { name: /Tìm kiếm sản phẩm \/ SKU/ })
     expect(await screen.findByText(/Sản phẩm biến động/)).toBeVisible()
@@ -417,6 +434,12 @@ describe("Tổng quan tồn kho", () => {
     fireEvent.change(branchSelect, { target: { value: "C" } })
     await screen.findByText("Chi nhánh này chưa có kho đang hoạt động.")
     expect(get.mock.calls.slice(callsBeforeEmptyBranch).some(([url]) => url.endsWith("/stock-movements"))).toBe(false)
+
+    expect(within(branchSelect).getByRole("option", { name: "Kho trung tâm / cách ly" })).toBeVisible()
+    fireEvent.change(branchSelect, { target: { value: "unassigned-warehouses" } })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("SHARED-QUARANTINE"))
+    expect(within(warehouseSelect).getByRole("option", { name: /SHARED-QUARANTINE/ })).toBeVisible()
+    expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-movements", withParams({ warehouseId: "SHARED-QUARANTINE", page: 1, limit: 100 }))
   })
 
   it("scopes thresholds to the selected branch warehouse and hides overview metrics", async () => {
@@ -426,7 +449,10 @@ describe("Tổng quan tồn kho", () => {
     const alertVariant = variant("alert-sku", "SKU-ALERT", "Zeta")
     vi.mocked(listActiveVariants).mockResolvedValue([normalVariant, alertVariant])
     const warehouses = [
-      warehouse("A2", "A", false), warehouse("A1", "A", true), warehouse("B1", "B", true)
+      warehouse("A2", "A", false), warehouse("A1", "A", true),
+      { ...warehouse("A-QUARANTINE", "A", false), kind: "QUARANTINE" as const },
+      { ...warehouse("SHARED-QUARANTINE", "A", false), branchId: null, kind: "QUARANTINE" as const },
+      warehouse("B1", "B", true)
     ]
     const get = vi.mocked(gatewayClient.get)
     get.mockImplementation(async (url, config) => {
@@ -434,7 +460,8 @@ describe("Tổng quan tồn kho", () => {
       if (url.endsWith("/warehouses")) return { data: branchId ? warehouses.filter((row) => row.branchId === branchId) : warehouses }
       if (url.endsWith("/stock-thresholds")) return { data: [
         { id: `normal-${warehouseId}`, warehouseId, skuId: normalVariant.variantId, minQty: "5", maxQty: "20", onHandQty: "8", reservedQty: "0", availableQty: "8", isAlert: false, updatedAt: "" },
-        { id: `alert-${warehouseId}`, warehouseId, skuId: alertVariant.variantId, minQty: "10", maxQty: null, onHandQty: "2", reservedQty: "0", availableQty: "2", isAlert: true, updatedAt: "" }
+        { id: `alert-${warehouseId}`, warehouseId, skuId: alertVariant.variantId, minQty: "10", maxQty: null, onHandQty: "2", reservedQty: "0", availableQty: "2", isAlert: true, updatedAt: "" },
+        ...Array.from({ length: 9 }, (_, index) => ({ id: `filler-threshold-${warehouseId}-${index}`, warehouseId, skuId: `ZZZ-FILLER-${index}`, minQty: "1", maxQty: null, onHandQty: "5", reservedQty: "0", availableQty: "5", isAlert: false, updatedAt: "" }))
       ] }
       throw new Error(`Request outside threshold scope: ${url} ${warehouseId ?? ""}`)
     })
@@ -448,9 +475,15 @@ describe("Tổng quan tồn kho", () => {
     expect(within(warehouseSelect).getByRole("option", { name: /A1/ })).toBeVisible()
     expect(within(warehouseSelect).getByRole("option", { name: /A2/ })).toBeVisible()
     expect(within(warehouseSelect).queryByRole("option", { name: /B1/ })).toBeNull()
+    expect(within(warehouseSelect).queryByRole("option", { name: /A-QUARANTINE/ })).toBeNull()
     expect(screen.queryByText("Tồn thực tế", { selector: "p" })).toBeNull()
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-thresholds", withParams({ warehouseId: "A1" }))
     expect(get.mock.calls.some(([url]) => url.endsWith("/stock/summary"))).toBe(false)
+    const thresholdPagination = screen.getByRole("navigation", { name: "Phân trang định mức" })
+    expect(thresholdPagination).toHaveTextContent("Trang 1 / 2 · 10 dòng mỗi trang")
+    fireEvent.click(within(thresholdPagination).getByRole("button", { name: "Trang sau" }))
+    expect(thresholdPagination).toHaveTextContent("Trang 2 / 2")
+    fireEvent.click(within(thresholdPagination).getByRole("button", { name: "Trang trước" }))
     expect(screen.queryByRole("button", { name: "Theo chi nhánh" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Theo kho" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Thêm định mức" }))
@@ -507,5 +540,14 @@ describe("Tổng quan tồn kho", () => {
     expect(within(warehouseSelect).getByRole("option", { name: /B1/ })).toBeVisible()
     expect(within(warehouseSelect).queryByRole("option", { name: /A1/ })).toBeNull()
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-thresholds", withParams({ warehouseId: "B1" }))
+
+    expect(within(branchSelect).getByRole("option", { name: "Kho trung tâm / cách ly" })).toBeVisible()
+    fireEvent.change(branchSelect, { target: { value: "unassigned-warehouses" } })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("SHARED-QUARANTINE"))
+    expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-thresholds", withParams({ warehouseId: "SHARED-QUARANTINE" }))
+    fireEvent.click(screen.getByRole("button", { name: "Thêm định mức" }))
+    const sharedThresholdDialog = screen.getByRole("dialog", { name: "Thêm định mức" })
+    expect(within(sharedThresholdDialog).getByText("Kho trung tâm / cách ly")).toBeVisible()
+    expect(within(sharedThresholdDialog).queryByRole("checkbox", { name: /Áp dụng cho tất cả kho của chi nhánh hiện tại/ })).toBeNull()
   })
 })
