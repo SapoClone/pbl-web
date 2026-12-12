@@ -30,7 +30,7 @@ export function Topbar({
     "/inventory": "Quản lý Kho & Tồn",
     "/customers": "Khách hàng & Loyalty",
     "/promotions": "Khuyến mãi & Coupon",
-    "/channels": "Kênh bán & Sàn TMĐT",
+    "/channels": "Kênh bán hàng",
     "/reports": "Báo cáo Đa kênh",
     "/suppliers": "Nhà cung cấp",
     "/staff": "Nhân viên & Phân quyền",
