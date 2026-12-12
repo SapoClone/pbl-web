@@ -36,6 +36,7 @@ import {
   type TriggerReconciliationRunInput,
   type UpdateSkuMappingInput
 } from "@/api/integration"
+import { getChannelProvider } from "./providers"
 
 const formatDateTime = (value?: string | null) =>
   value ? new Date(value).toLocaleString("vi-VN") : "—"
@@ -270,7 +271,7 @@ export function SkuMappingsPanel({
             <input
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Tìm tên SP, mã Item/SKU Lazada, mã SKU nội bộ..."
+              placeholder="Tìm tên SP, mã Item/SKU trên kênh, mã SKU nội bộ..."
               className="w-64 text-slate-700 outline-none"
             />
           </label>
@@ -314,18 +315,21 @@ export function SkuMappingsPanel({
               Gợi ý nối SKU hàng loạt
             </Button>
           ) : null}
-          {activeConnection && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={pending}
-              onClick={() => onAutoDiscoverProducts(activeConnection.id)}
-              className="gap-1.5 text-xs"
-            >
-              <Sparkles size={14} className="text-[#16866f]" />
-              Tải SP từ {activeConnection.provider} & Tự khớp trùng SKU
-            </Button>
-          )}
+          {activeConnection &&
+            getChannelProvider(activeConnection.provider)
+              .supportsProductSync && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => onAutoDiscoverProducts(activeConnection.id)}
+                className="gap-1.5 text-xs"
+              >
+                <Sparkles size={14} className="text-[#16866f]" />
+                Tải SP từ {getChannelProvider(activeConnection.provider).name}{" "}
+                & Tự khớp trùng SKU
+              </Button>
+            )}
           <Button
             type="button"
             disabled={connections.length === 0 || pending}
@@ -497,8 +501,8 @@ export function SkuMappingsPanel({
           {filtered.length === 0 && (
             <p className="p-10 text-center text-sm text-slate-500">
               Chưa có sản phẩm nào được liên kết theo bộ lọc hiện tại. Hãy nhấn
-              &ldquo;Liên kết mã hàng (SKU) mới&rdquo; hoặc &ldquo;Tải SP từ sàn
-              & Tự khớp trùng SKU&rdquo;.
+              &ldquo;Liên kết mã hàng (SKU) mới&rdquo; hoặc &ldquo;Gợi ý nối SKU
+              hàng loạt&rdquo;.
             </p>
           )}
         </div>
@@ -607,7 +611,7 @@ function SkuMappingFormModal({
         <div className="flex items-start justify-between border-b border-slate-100 pb-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#16866f]">
-              Liên kết Hàng hóa Sàn TMĐT ↔ Danh mục Nội bộ
+              Liên kết Hàng hóa trên Kênh ↔ Danh mục Nội bộ
             </p>
             <h2 className="mt-1 text-lg font-semibold text-[#163d36]">
               Tạo liên kết mã hàng (SKU) mới
@@ -996,23 +1000,29 @@ export function SyncJobsPanel({
             >
               <RefreshCw size={14} /> Tải đơn hàng mới
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={pending}
-              onClick={() => onTriggerInventorySync(activeConnection.id)}
-              className="gap-1.5 text-xs"
-            >
-              <Play size={14} /> Cập nhật tồn kho lên sàn
-            </Button>
-            <Button
-              type="button"
-              disabled={pending}
-              onClick={() => onTriggerProductSync(activeConnection.id)}
-              className="gap-1.5 bg-[#16866f] text-xs text-white hover:bg-[#0f705d]"
-            >
-              <Sparkles size={14} /> Tải & Khớp danh mục SP
-            </Button>
+            {getChannelProvider(activeConnection.provider)
+              .supportsInventorySync && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => onTriggerInventorySync(activeConnection.id)}
+                className="gap-1.5 text-xs"
+              >
+                <Play size={14} /> Cập nhật tồn kho lên kênh
+              </Button>
+            )}
+            {getChannelProvider(activeConnection.provider)
+              .supportsProductSync && (
+              <Button
+                type="button"
+                disabled={pending}
+                onClick={() => onTriggerProductSync(activeConnection.id)}
+                className="gap-1.5 bg-[#16866f] text-xs text-white hover:bg-[#0f705d]"
+              >
+                <Sparkles size={14} /> Tải & Khớp danh mục SP
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -1268,7 +1278,7 @@ export function ConflictsPanel({
         </div>
 
         <span className="text-xs text-slate-500">
-          Đơn hàng từ sàn chưa liên kết mã hàng (SKU) hoặc thiếu tồn kho sẽ được
+          Đơn hàng từ kênh chưa liên kết mã hàng (SKU) hoặc thiếu tồn kho sẽ được
           tạm giữ tại đây để bạn liên kết bù và tạo đơn mà không bị thất lạc.
         </span>
       </div>

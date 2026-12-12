@@ -52,11 +52,11 @@ export const navigation: NavigationItem[] = [
     icon: Share2,
     to: "/channels", permission: "channels.view",
     children: [
-      { label: "Tổng quan & Lazada", tab: "overview" },
-      { label: "Ánh xạ SKU Lazada", tab: "sku-mappings" },
-      { label: "Tiến trình đồng bộ", tab: "sync-jobs" },
-      { label: "Xung đột đồng bộ", tab: "conflicts" },
-      { label: "Đối soát vận hành", tab: "reconciliation" }
+      { label: "Gian hàng & Kết nối", tab: "overview" },
+      { label: "Ghép SKU", tab: "sku-mappings" },
+      { label: "Tác vụ đồng bộ", tab: "sync-jobs" },
+      { label: "Xung đột", tab: "conflicts" },
+      { label: "Đối soát", tab: "reconciliation" }
     ]
   },
   {

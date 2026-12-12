@@ -24,6 +24,7 @@ import {
   type OAuthInitiatedResponse,
   type TriggerConnectionSyncInput
 } from "@/api/integration"
+import { getChannelProvider } from "./providers"
 
 export function LazadaConnectionModal({
   branches,
@@ -662,8 +663,10 @@ export function ConnectionHealthModal({
   health: ChannelConnectionHealth | null
   loading: boolean
   onClose: () => void
-  onRefreshToken: () => Promise<void>
+  /** Omitted for providers without token refresh; hides the token section */
+  onRefreshToken?: () => Promise<void>
 }) {
+  const providerInfo = getChannelProvider(connection.provider)
   const [copiedWebhook, setCopiedWebhook] = useState(false)
   const webhookUrl = buildMarketplaceWebhookUrl(
     connection.provider,
@@ -710,11 +713,13 @@ export function ConnectionHealthModal({
 
         {loading || !health ? (
           <div className="py-12 text-center text-sm text-slate-500">
-            Đang kiểm tra trạng thái kết nối tới sàn {connection.provider}...
+            Đang kiểm tra trạng thái kết nối tới {providerInfo.name}...
           </div>
         ) : (
           <div className="mt-5 space-y-4">
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div
+              className={`grid gap-3 ${onRefreshToken ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
+            >
               <div className="rounded-xl border border-slate-200 p-3.5">
                 <span className="text-[11px] text-slate-500">
                   Tình trạng vận hành
@@ -738,25 +743,27 @@ export function ConnectionHealthModal({
                     health.circuitBreaker.state}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 p-3.5">
-                <span className="text-[11px] text-slate-500">
-                  Phiên ủy quyền (Access Token)
-                </span>
-                <p
-                  className={`mt-1 text-sm font-semibold ${
-                    health.tokenStatus.hasAccessToken &&
-                    !health.tokenStatus.isExpired
-                      ? "text-emerald-700"
-                      : "text-red-600"
-                  }`}
-                >
-                  {!health.tokenStatus.hasAccessToken
-                    ? "Chưa cấp quyền"
-                    : health.tokenStatus.isExpired
-                      ? "Đã hết hạn"
-                      : `Đang hiệu lực (Lần cấp #${connection.credentialSummary.credentialVersion})`}
-                </p>
-              </div>
+              {onRefreshToken && (
+                <div className="rounded-xl border border-slate-200 p-3.5">
+                  <span className="text-[11px] text-slate-500">
+                    Phiên ủy quyền (Access Token)
+                  </span>
+                  <p
+                    className={`mt-1 text-sm font-semibold ${
+                      health.tokenStatus.hasAccessToken &&
+                      !health.tokenStatus.isExpired
+                        ? "text-emerald-700"
+                        : "text-red-600"
+                    }`}
+                  >
+                    {!health.tokenStatus.hasAccessToken
+                      ? "Chưa cấp quyền"
+                      : health.tokenStatus.isExpired
+                        ? "Đã hết hạn"
+                        : `Đang hiệu lực (Lần cấp #${connection.credentialSummary.credentialVersion})`}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
@@ -778,11 +785,18 @@ export function ConnectionHealthModal({
               <p className="mt-1.5 break-all rounded-lg border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-600">
                 {webhookUrl}
               </p>
-              <p className="mt-1.5 text-[11px] text-slate-500">
-                Dán đường dẫn này vào mục <strong>Push Mechanism</strong> trên{" "}
-                {connection.provider} Open Platform để nhận đơn hàng mới và cập
-                nhật trạng thái giao vận theo thời gian thực.
-              </p>
+              {providerInfo.autoWebhook ? (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Webhook đã được tạo tự động trên cửa hàng{" "}
+                  {providerInfo.name}, bạn không cần cấu hình thêm.
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Dán đường dẫn này vào mục <strong>Push Mechanism</strong> trên{" "}
+                  {providerInfo.name} Open Platform để nhận đơn hàng mới và cập
+                  nhật trạng thái giao vận theo thời gian thực.
+                </p>
+              )}
             </div>
 
             <div className="rounded-xl border border-slate-200 p-4">
@@ -834,24 +848,30 @@ export function ConnectionHealthModal({
 
             <div className="flex items-center justify-between border-t border-slate-100 pt-4">
               <div className="text-xs text-slate-500">
-                Hạn dùng phiên kết nối:{" "}
-                <strong className="text-slate-700">
-                  {health.tokenStatus.accessTokenExpiresAt
-                    ? new Date(
-                        health.tokenStatus.accessTokenExpiresAt
-                      ).toLocaleString("vi-VN")
-                    : "—"}
-                </strong>
+                {onRefreshToken && (
+                  <>
+                    Hạn dùng phiên kết nối:{" "}
+                    <strong className="text-slate-700">
+                      {health.tokenStatus.accessTokenExpiresAt
+                        ? new Date(
+                            health.tokenStatus.accessTokenExpiresAt
+                          ).toLocaleString("vi-VN")
+                        : "—"}
+                    </strong>
+                  </>
+                )}
               </div>
               <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onRefreshToken}
-                  className="gap-1.5"
-                >
-                  <RefreshCw size={14} /> Gia hạn phiên kết nối ngay
-                </Button>
+                {onRefreshToken && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={onRefreshToken}
+                    className="gap-1.5"
+                  >
+                    <RefreshCw size={14} /> Gia hạn phiên kết nối ngay
+                  </Button>
+                )}
                 <Button
                   type="button"
                   onClick={onClose}
@@ -868,7 +888,7 @@ export function ConnectionHealthModal({
   )
 }
 
-export function LazadaOrderSyncModal({
+export function ChannelOrderSyncModal({
   connection,
   pending,
   error,
@@ -915,7 +935,8 @@ export function LazadaOrderSyncModal({
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#16866f]">
-              Tải & Đồng bộ đơn hàng từ sàn {connection.provider}
+              Tải & Đồng bộ đơn hàng từ{" "}
+              {getChannelProvider(connection.provider).name}
             </p>
             <h2 className="mt-1 text-lg font-semibold text-[#163d36]">
               {connection.shopName}
@@ -974,7 +995,7 @@ export function LazadaOrderSyncModal({
             </label>
           ) : (
             <label className="block text-xs font-medium text-slate-700">
-              Mã đơn hàng trên {connection.provider} *
+              Mã đơn hàng trên {getChannelProvider(connection.provider).name} *
               <input
                 required
                 value={externalOrderId}
