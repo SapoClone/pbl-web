@@ -203,6 +203,8 @@ export function ChannelsPage() {
   const [connectModalProvider, setConnectModalProvider] =
     useState<MarketplaceProvider | null>(null)
   const [wooModalOpen, setWooModalOpen] = useState(false)
+  // The WooCommerce store whose key is being changed / reconnected (null = a new connection)
+  const [wooEditConn, setWooEditConn] = useState<ChannelConnection | null>(null)
   const [oauthModalConn, setOauthModalConn] =
     useState<ChannelConnection | null>(null)
   const [oauthSession, setOauthSession] =
@@ -323,8 +325,10 @@ export function ChannelsPage() {
   // Opens the provider's own connect modal (WooCommerce has a dedicated form)
   const openConnect = (provider: MarketplaceProvider) => {
     setAddChannelOpen(false)
-    if (provider === "WOOCOMMERCE") setWooModalOpen(true)
-    else setConnectModalProvider(provider)
+    if (provider === "WOOCOMMERCE") {
+      setWooEditConn(null)
+      setWooModalOpen(true)
+    } else setConnectModalProvider(provider)
   }
 
   const refreshAll = async () => {
@@ -672,6 +676,16 @@ export function ChannelsPage() {
       await refreshAll()
       setMessage(`Đã ngắt kết nối gian hàng ${conn.shopName}.`)
     })
+  }
+
+  const handleDisconnectWoo = async (conn: ChannelConnection) => {
+    if (
+      !window.confirm(
+        `Ngắt kết nối ${conn.shopName}? Hệ thống sẽ dừng nhận đơn và xóa webhook trên cửa hàng. Bạn có thể kết nối lại bằng khóa REST API.`
+      )
+    )
+      return
+    await handleDisconnect(conn)
   }
 
   const handleTriggerOrderSync = async (input: TriggerConnectionSyncInput) => {
@@ -1611,6 +1625,38 @@ export function ChannelsPage() {
                               </Button>
                             )}
 
+                            {conn.provider === "WOOCOMMERCE" && (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setWooEditConn(conn)
+                                    setWooModalOpen(true)
+                                  }}
+                                  className="h-8 gap-1.5 text-xs text-slate-700"
+                                >
+                                  <KeyRound size={13} />
+                                  {conn.status === "DISCONNECTED"
+                                    ? "Kết nối lại"
+                                    : "Cập nhật key"}
+                                </Button>
+                                {conn.status !== "DISCONNECTED" && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={actionMutation.isPending}
+                                    onClick={() => handleDisconnectWoo(conn)}
+                                    className="h-8 gap-1.5 text-xs text-red-600 hover:text-red-700"
+                                  >
+                                    <Trash2 size={13} /> Ngắt kết nối
+                                  </Button>
+                                )}
+                              </>
+                            )}
+
                             <Button
                               type="button"
                               size="sm"
@@ -1697,7 +1743,8 @@ export function ChannelsPage() {
                               </Button>
                             )}
 
-                            {conn.status !== "DISCONNECTED" && (
+                            {conn.status !== "DISCONNECTED" &&
+                              conn.provider !== "WOOCOMMERCE" && (
                               <Button
                                 type="button"
                                 size="sm"
@@ -1778,7 +1825,10 @@ export function ChannelsPage() {
                 active: connections.some(
                   (c) => c.provider === "WOOCOMMERCE" && c.status === "CONNECTED"
                 ),
-                onAction: () => setWooModalOpen(true)
+                onAction: () => {
+                  setWooEditConn(null)
+                  setWooModalOpen(true)
+                }
               },
               {
                 id: "social",
@@ -1946,13 +1996,21 @@ export function ChannelsPage() {
           branches={branches}
           warehouses={warehouses}
           isDemo={isDemo}
+          connection={wooEditConn}
           onClose={() => setWooModalOpen(false)}
           onConnected={async (conn) => {
             setWooModalOpen(false)
-            if (isDemo) setDemoConnections((prev) => [conn, ...prev])
+            if (isDemo)
+              setDemoConnections((prev) =>
+                prev.some((c) => c.id === conn.id)
+                  ? prev.map((c) => (c.id === conn.id ? conn : c))
+                  : [conn, ...prev]
+              )
             else await refreshAll()
             setMessage(
-              `Đã kết nối WooCommerce ${conn.shopName}. Webhook đã được tạo tự động trên cửa hàng.`
+              wooEditConn
+                ? `Đã cập nhật khóa REST API của ${conn.shopName}. Webhook đã được tạo lại trên cửa hàng.`
+                : `Đã kết nối WooCommerce ${conn.shopName}. Webhook đã được tạo tự động trên cửa hàng.`
             )
           }}
         />
