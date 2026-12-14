@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { NotificationForm } from "./NotificationScreens"
 import { adminApi } from "@/api/admin"
 
-vi.mock("@/config/env-config", () => ({ USE_MOCK_ADMIN: true, API_URL: "https://example.test/platform/api/v1" }))
+vi.mock("@/config/env-config", () => ({ USE_MOCK_ADMIN: true, API_URL: "https://example.test/platform/api/v1", GATEWAY_URL: "https://example.test" }))
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
   useNavigate: () => vi.fn().mockResolvedValue(undefined)
