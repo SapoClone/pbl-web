@@ -83,13 +83,13 @@ import {
   ConnectionHealthModal,
   LazadaConnectionModal,
   LazadaOAuthModal
-} from "./LazadaIntegrationModals"
+} from "./ChannelModals"
 import {
   ConflictsPanel,
   ReconciliationPanel,
   SkuMappingsPanel,
   SyncJobsPanel
-} from "./LazadaPanels"
+} from "./ChannelPanels"
 import { WooCommerceConnectModal } from "./WooCommerceConnectModal"
 import {
   buildDemoHealth,
@@ -102,7 +102,7 @@ import {
   DEMO_SYNC_JOBS,
   DEMO_VARIANTS,
   DEMO_WAREHOUSES
-} from "./lazada.demo"
+} from "./channels.demo"
 import { CHANNEL_PROVIDERS, getChannelProvider } from "./providers"
 
 export type ChannelsTab =
@@ -1191,7 +1191,10 @@ export function ChannelsPage() {
           tenantId: "00000000-0000-4000-8000-000000000001",
           code: `REC-00000${demoRuns.length + 4}`,
           connectionId: input.connectionId ?? null,
-          provider: "LAZADA" as const,
+          provider:
+            connections.find((c) => c.id === input.connectionId)?.provider ??
+            connections[0]?.provider ??
+            ("LAZADA" as const),
           runType: input.runType ?? "INCREMENTAL",
           status: "COMPLETED" as const,
           windowStart: new Date(Date.now() - 86400 * 1000).toISOString(),
@@ -1538,6 +1541,7 @@ export function ChannelsPage() {
                               {warehouse?.name ?? "Tất cả kho CN"}
                             </p>
                           </div>
+                          {providerInfo.supportsInventorySync && (
                           <div>
                             <span className="text-[11px] text-slate-400">
                               Dự phòng / Đẩy tồn
@@ -1558,6 +1562,7 @@ export function ChannelsPage() {
                               </span>
                             </p>
                           </div>
+                          )}
                           <div>
                             <span className="text-[11px] text-slate-400">
                               Tải đơn gần nhất
@@ -1684,6 +1689,7 @@ export function ChannelsPage() {
                             )}
                           </div>
 
+                          {providerInfo.supportsProductSync && (
                           <Button
                             type="button"
                             size="sm"
@@ -1693,10 +1699,12 @@ export function ChannelsPage() {
                           >
                             <Link2 size={13} /> Gợi ý nối SKU
                           </Button>
+                          )}
                         </div>
 
                         <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50/80 px-2.5 py-1.5 text-xs">
                           <div className="flex items-center gap-1">
+                            {providerInfo.supportsInventorySync && (
                             <Button
                               type="button"
                               size="sm"
@@ -1707,6 +1715,7 @@ export function ChannelsPage() {
                             >
                               <SlidersHorizontal size={13} /> Cấu hình đồng bộ
                             </Button>
+                            )}
 
                             <Button
                               type="button"
@@ -1779,57 +1788,21 @@ export function ChannelsPage() {
                 active: true,
                 onAction: null
               },
-              {
-                id: "lazada",
-                name: "Sàn TMĐT Lazada",
-                desc: "Đồng bộ đơn hàng, cập nhật tồn kho & liên kết mã ShopSKU",
-                icon: ShoppingBag,
-                color: "bg-orange-50 text-orange-600",
-                status: connections.some(
-                  (c) => c.provider === "LAZADA" && c.status === "CONNECTED"
+              ...CHANNEL_PROVIDERS.map((provider) => {
+                const active = connections.some(
+                  (c) => c.provider === provider.id && c.status === "CONNECTED"
                 )
-                  ? "Đang kết nối"
-                  : "Sẵn sàng kết nối",
-                active: connections.some(
-                  (c) => c.provider === "LAZADA" && c.status === "CONNECTED"
-                ),
-                onAction: () => setConnectModalProvider("LAZADA")
-              },
-              {
-                id: "shopee",
-                name: "Sàn TMĐT Shopee",
-                desc: "Đồng bộ sản phẩm, đơn hàng và tồn kho Shopee Kênh Người Bán",
-                icon: ShoppingBag,
-                color: "bg-amber-50 text-amber-600",
-                status: connections.some(
-                  (c) => c.provider === "SHOPEE" && c.status === "CONNECTED"
-                )
-                  ? "Đang kết nối"
-                  : "Sẵn sàng kết nối",
-                active: connections.some(
-                  (c) => c.provider === "SHOPEE" && c.status === "CONNECTED"
-                ),
-                onAction: () => setConnectModalProvider("SHOPEE")
-              },
-              {
-                id: "woocommerce",
-                name: "Website WooCommerce",
-                desc: "Nhận đơn hàng từ cửa hàng WooCommerce (webhook tự động)",
-                icon: Globe2,
-                color: "bg-purple-50 text-purple-600",
-                status: connections.some(
-                  (c) => c.provider === "WOOCOMMERCE" && c.status === "CONNECTED"
-                )
-                  ? "Đang kết nối"
-                  : "Sẵn sàng kết nối",
-                active: connections.some(
-                  (c) => c.provider === "WOOCOMMERCE" && c.status === "CONNECTED"
-                ),
-                onAction: () => {
-                  setWooEditConn(null)
-                  setWooModalOpen(true)
+                return {
+                  id: provider.id.toLowerCase(),
+                  name: provider.name,
+                  desc: provider.summary,
+                  icon: provider.id === "WOOCOMMERCE" ? Globe2 : ShoppingBag,
+                  color: provider.badgeClassName,
+                  status: active ? "Đang kết nối" : "Sẵn sàng kết nối",
+                  active,
+                  onAction: () => openConnect(provider.id)
                 }
-              },
+              }),
               {
                 id: "social",
                 name: "Website & Facebook / Zalo",

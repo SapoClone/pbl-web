@@ -144,6 +144,68 @@ export const DEMO_CONNECTIONS: ChannelConnection[] = [
     },
     createdAt: "2026-11-01T08:00:00.000Z",
     updatedAt: "2026-11-16T14:45:00.000Z"
+  },
+  {
+    id: "77777777-7777-4777-8777-777777777772",
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    code: "CON-000002",
+    provider: "SHOPEE",
+    connectionKey: "ck_shopee_1a2b3c4d5e6f7a8b9c0d1e2f",
+    externalShopId: "SHP20481937",
+    shopName: "Mộc Store Shopee Mall",
+    branchId: "11111111-1111-4111-8111-111111111111",
+    warehouseId: "33333333-3333-4333-8333-333333333333",
+    status: "CONNECTED",
+    safetyStockBuffer: 1,
+    stockAllocationPercent: 100,
+    autoSyncInventory: true,
+    lastSyncAt: "2026-11-16T14:20:00.000Z",
+    lastOrderSyncAt: "2026-11-16T14:20:00.000Z",
+    lastInventorySyncAt: "2026-11-16T14:00:00.000Z",
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    consecutiveFailures: 0,
+    credentialSummary: {
+      credentialVersion: 2,
+      hasAccessToken: true,
+      hasRefreshToken: true,
+      accessTokenExpiresAt: "2026-11-16T18:20:00.000Z",
+      refreshTokenExpiresAt: "2026-12-16T14:20:00.000Z",
+      lastRefreshedAt: "2026-11-16T14:20:00.000Z"
+    },
+    createdAt: "2026-11-03T08:00:00.000Z",
+    updatedAt: "2026-11-16T14:20:00.000Z"
+  },
+  {
+    id: "77777777-7777-4777-8777-777777777773",
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    code: "CON-000003",
+    provider: "WOOCOMMERCE",
+    connectionKey: "ck_woocommerce_3c4d5e6f7a8b9c0d1e2f3a4b",
+    externalShopId: "https://shop.mocstore.vn",
+    shopName: "Mộc Store Website",
+    branchId: "11111111-1111-4111-8111-111111111111",
+    warehouseId: "33333333-3333-4333-8333-333333333333",
+    status: "CONNECTED",
+    safetyStockBuffer: 0,
+    stockAllocationPercent: 100,
+    autoSyncInventory: false,
+    lastSyncAt: "2026-11-16T14:40:00.000Z",
+    lastOrderSyncAt: "2026-11-16T14:40:00.000Z",
+    lastInventorySyncAt: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    consecutiveFailures: 0,
+    credentialSummary: {
+      credentialVersion: 1,
+      hasAccessToken: false,
+      hasRefreshToken: false,
+      accessTokenExpiresAt: null,
+      refreshTokenExpiresAt: null,
+      lastRefreshedAt: null
+    },
+    createdAt: "2026-11-08T08:00:00.000Z",
+    updatedAt: "2026-11-16T14:40:00.000Z"
   }
 ]
 
@@ -193,6 +255,52 @@ export const DEMO_SKU_MAPPINGS: SkuMapping[] = [
     updatedBy: "demo-operator",
     createdAt: "2026-11-05T09:10:00.000Z",
     updatedAt: "2026-11-16T14:30:00.000Z"
+  },
+  {
+    id: "88888888-8888-4888-8888-888888888883",
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    connectionId: "77777777-7777-4777-8777-777777777772",
+    provider: "SHOPEE",
+    externalItemId: "9988776655",
+    externalSkuId: "5544332211",
+    externalSkuCode: "TOT-DAILY-01",
+    externalProductName: "Túi tote canvas Daily - Shopee Mall",
+    internalProductId: "66666666-6666-4666-8666-666666666662",
+    internalVariantId: "55555555-5555-4555-8555-555555555552",
+    internalSkuCode: "TOT-DAILY-01",
+    mappingMode: "MANUAL",
+    mappingVersion: 1,
+    status: "ACTIVE",
+    listingSyncStatus: "SYNCED",
+    externalPrice: 179000,
+    lastSyncedAt: "2026-11-16T14:20:00.000Z",
+    createdBy: "demo-operator",
+    updatedBy: "demo-operator",
+    createdAt: "2026-11-06T09:00:00.000Z",
+    updatedAt: "2026-11-16T14:20:00.000Z"
+  },
+  {
+    id: "88888888-8888-4888-8888-888888888884",
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    connectionId: "77777777-7777-4777-8777-777777777773",
+    provider: "WOOCOMMERCE",
+    externalItemId: "1042",
+    externalSkuId: "1042",
+    externalSkuCode: "TER-500-GRN",
+    externalProductName: "Bình giữ nhiệt Terra 500ml",
+    internalProductId: "66666666-6666-4666-8666-666666666661",
+    internalVariantId: "55555555-5555-4555-8555-555555555551",
+    internalSkuCode: "TER-500-GRN",
+    mappingMode: "MANUAL",
+    mappingVersion: 1,
+    status: "ACTIVE",
+    listingSyncStatus: "SYNCED",
+    externalPrice: 430000,
+    lastSyncedAt: "2026-11-16T14:20:00.000Z",
+    createdBy: "demo-operator",
+    updatedBy: "demo-operator",
+    createdAt: "2026-11-09T09:00:00.000Z",
+    updatedAt: "2026-11-16T14:20:00.000Z"
   }
 ]
 
@@ -289,6 +397,32 @@ export const DEMO_CONFLICTS: SyncConflict[] = [
     resolvedAt: null,
     createdAt: "2026-11-16T14:10:00.000Z",
     updatedAt: "2026-11-16T14:10:00.000Z"
+  },
+  {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    code: "CNF-000005",
+    connectionId: "77777777-7777-4777-8777-777777777773",
+    provider: "WOOCOMMERCE",
+    conflictType: "SKU_UNMAPPED",
+    severity: "HIGH",
+    status: "OPEN",
+    externalOrderId: "2381",
+    externalItemId: "1077",
+    externalSkuId: "1077",
+    channelOrderRefId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+    syncJobId: null,
+    details: {
+      externalSkuCode: "CER-MOC-08-WEB",
+      buyerName: "Phạm Thu Hà",
+      reason: "External WooCommerce SKU (1077 / 1077) is not mapped"
+    },
+    resolutionAction: null,
+    resolutionNotes: null,
+    resolvedBy: null,
+    resolvedAt: null,
+    createdAt: "2026-11-16T14:35:00.000Z",
+    updatedAt: "2026-11-16T14:35:00.000Z"
   }
 ]
 

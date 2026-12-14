@@ -1,6 +1,6 @@
 import axios from "axios"
 import { gatewayClient } from "@/api/axios"
-import type { ChannelConnection } from "./lazada"
+import type { ChannelConnection } from "./channels"
 
 export type ConnectWooCommerceInput = {
   siteUrl: string
