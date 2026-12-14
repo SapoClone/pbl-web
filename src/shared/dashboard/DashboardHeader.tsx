@@ -4,12 +4,18 @@ import { Button } from "@/components/ui/button"
 import { sectionMeta } from "./dashboard.mock"
 import type { DashboardSection } from "./dashboard.types"
 
+type DateRange = { from: string; to: string }
+
 export function DashboardHeader({
   section,
-  onCreate
+  onCreate,
+  dateRange,
+  onDateRangeApply
 }: {
   section: DashboardSection
   onCreate?: () => void
+  dateRange?: DateRange
+  onDateRangeApply?: (range: DateRange) => void
 }) {
   const meta = sectionMeta[section]
 
@@ -29,10 +35,14 @@ export function DashboardHeader({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="shadow-2xs inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/90 px-3 py-2 text-xs font-medium text-slate-600 backdrop-blur-sm">
-            <CalendarDays size={14} className="text-[#16866f]" />
-            <span>Hôm nay · {new Date().toLocaleDateString("vi-VN")}</span>
-          </div>
+          {dateRange && onDateRangeApply ? (
+            <OverviewDateRange dateRange={dateRange} onApply={onDateRangeApply} />
+          ) : (
+            <div className="shadow-2xs inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/90 px-3 py-2 text-xs font-medium text-slate-600 backdrop-blur-sm">
+              <CalendarDays size={14} className="text-[#16866f]" />
+              <span>Hôm nay · {new Date().toLocaleDateString("vi-VN")}</span>
+            </div>
+          )}
           <Button
             variant="outline"
             className="shadow-2xs rounded-xl border-slate-200/90 bg-white/90 text-xs font-medium text-slate-700 hover:bg-slate-50 active:scale-[0.98]"
