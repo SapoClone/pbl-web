@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { ChannelsPage } from "@/features/channels/ChannelsPage"
@@ -141,8 +147,13 @@ describe("Omnichannel Retail 5-Module Suite (Promotions, PriceList/Combos, CRM 3
   it("supports Bulk Auto-Match SKU and per-shop Sync Configuration in ChannelsPage", async () => {
     renderWithProviders(<ChannelsPage />)
 
+    // The demo holds one shop per channel: act on the Lazada shop's card
+    const shopCard = screen
+      .getByRole("heading", { name: "Mộc Store Official Lazada" })
+      .closest("article") as HTMLElement
+
     // Open Sync Config modal
-    fireEvent.click(screen.getByText("Cấu hình đồng bộ"))
+    fireEvent.click(within(shopCard).getByText("Cấu hình đồng bộ"))
     expect(
       screen.getByText(/Tự động đẩy tồn kho khả dụng lên sàn/i)
     ).toBeInTheDocument()
@@ -155,7 +166,7 @@ describe("Omnichannel Retail 5-Module Suite (Promotions, PriceList/Combos, CRM 3
     })
 
     // Open Bulk Auto-Match SKU modal and commit batch matches
-    fireEvent.click(screen.getByText("Gợi ý nối SKU"))
+    fireEvent.click(within(shopCard).getByText("Gợi ý nối SKU"))
     await waitFor(() => {
       expect(
         screen.getByText(/Gợi ý Nối SKU Hàng loạt/i)
