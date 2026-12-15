@@ -348,7 +348,7 @@ describe("Tổng quan tồn kho", () => {
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-movements", withParams({ warehouseId: "A1", page: 1, limit: 100 }))
     expect(get.mock.calls.some(([url]) => url.endsWith("/ledger-entries"))).toBe(false)
     expect(get.mock.calls.some(([url]) => url.endsWith("/stock/summary"))).toBe(false)
-    const movementPagination = screen.getByRole("navigation", { name: "Phân trang biến động kho" })
+    const movementPagination = await screen.findByRole("navigation", { name: "Phân trang biến động kho" })
     expect(movementPagination).toHaveTextContent("Trang 1 / 2 · 10 dòng mỗi trang")
     fireEvent.click(within(movementPagination).getByRole("button", { name: "Trang sau" }))
     await waitFor(() => expect(movementPagination).toHaveTextContent("Trang 2 / 2"))
