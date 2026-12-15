@@ -734,13 +734,20 @@ export function TransferReceiveForm({
   )
 }
 
-export function ReconciliationPanel({ report, pending, onRun }: { report?: ReconciliationReport; pending: boolean; onRun: () => void }) {
+export function ReconciliationPanel({ report, pending, warehouses, variants, onRun }: { report?: ReconciliationReport; pending: boolean; warehouses: Warehouse[]; variants: CatalogVariant[]; onRun: () => void }) {
+  const warehouseNames = new Map(warehouses.map((item) => [item.id, `${item.name} (${item.code})`]))
+  const variantNames = variantMap(variants)
+  const mismatchLabels: Record<ReconciliationReport["mismatches"][number]["kind"], string> = {
+    ON_HAND_VS_LEDGER: "Tồn thực tế lệch sổ biến động",
+    RESERVED_VS_HELD_LINES: "Đang giữ lệch đơn giữ hàng",
+    IN_TRANSIT_VS_TRANSFERS: "Đang chuyển lệch phiếu chuyển"
+  }
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold text-[#163d36]">Đối soát dữ liệu tồn kho</h2>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">So sánh số dư hiện tại với sổ biến động, lượng hàng đang giữ và hàng đang chuyển. Thao tác này chỉ lập báo cáo, không tự sửa dữ liệu.</p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">Kiểm tra toàn bộ kho bạn có quyền truy cập trong tenant. Hệ thống so sánh số dư hiện tại với sổ biến động, lượng hàng đang giữ và hàng đang chuyển; chỉ lập báo cáo, không tự sửa dữ liệu.</p>
         </div>
         <Button disabled={pending} onClick={onRun} className="gap-2 bg-[#16866f] text-white">
           <RefreshCw size={15} className={pending ? "animate-spin" : ""} />
@@ -755,7 +762,9 @@ export function ReconciliationPanel({ report, pending, onRun }: { report?: Recon
             {report.consistent ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
             Đã kiểm tra {report.checkedBalancesCount} số dư; phát hiện {report.mismatchesCount} chênh lệch lúc {date(report.checkedAt)}.
           </div>
-          <Shell empty={!report.mismatches.length}>
+          {report.mismatches.length === 0 ? (
+            <p className="rounded-lg bg-emerald-50 p-5 text-sm text-emerald-700">Không phát hiện chênh lệch tồn kho trong phạm vi được kiểm tra.</p>
+          ) : <Shell empty={false}>
             <table className="w-full min-w-[850px] text-left text-sm">
               <thead>
                 <tr>
@@ -770,9 +779,9 @@ export function ReconciliationPanel({ report, pending, onRun }: { report?: Recon
               <tbody>
                 {report.mismatches.map((row, index) => (
                   <tr key={`${row.warehouseId}-${row.skuId}-${row.kind}-${index}`}>
-                    <td>{row.warehouseId}</td>
-                    <td>{row.skuId}</td>
-                    <td>{row.kind}</td>
+                    <td>{warehouseNames.get(row.warehouseId) ?? row.warehouseId}</td>
+                    <td>{variantNames.get(row.skuId) ?? row.skuId}</td>
+                    <td>{mismatchLabels[row.kind]}</td>
                     <td>{qty(row.balanceValue)}</td>
                     <td>{qty(row.expectedValue)}</td>
                     <td className="font-semibold text-red-600">{qty(row.delta)}</td>
@@ -780,7 +789,7 @@ export function ReconciliationPanel({ report, pending, onRun }: { report?: Recon
                 ))}
               </tbody>
             </table>
-          </Shell>
+          </Shell>}
         </>
       )}
     </section>

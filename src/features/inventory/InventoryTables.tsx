@@ -191,12 +191,44 @@ export function StockTable({ rows, loading = false, onSelectSku, onEditThreshold
 export function DocumentTable({ type, rows, warehouses, variants, pendingId, loading = false, onAction }: { type: "receipt" | "issue" | "transfer" | "stocktake"; rows: Array<StockReceipt | StockIssue | StockTransfer | Stocktake>; warehouses: Warehouse[]; variants: CatalogVariant[]; pendingId?: string; loading?: boolean; onAction: (action: string, item: StockReceipt | StockIssue | StockTransfer | Stocktake) => void }) {
   const warehouseNames = new Map(warehouses.map((item) => [item.id, item.name]))
   const variantNames = new Map(variants.map((item) => [item.variantId, item.skuCode]))
-  return <TableShell empty={rows.length === 0} loading={loading}><table className="w-full min-w-[960px] text-left text-sm"><thead><tr><th>Mã phiếu</th><th>{type === "transfer" ? "Tuyến kho" : "Kho"}</th><th>Sản phẩm</th><th>Số lượng</th><th>Trạng thái</th><th>Ngày tạo</th><th className="text-right">Thao tác</th></tr></thead><tbody>{rows.map((row) => {
-    const first = row.items[0]
-    const qty = type === "transfer" ? first?.transferQty : type === "stocktake" ? first?.snapshotOnHandQty : first?.qty
-    const route = "fromWarehouseId" in row ? `${warehouseNames.get(row.fromWarehouseId) ?? row.fromWarehouseId} → ${warehouseNames.get(row.toWarehouseId) ?? row.toWarehouseId}` : warehouseNames.get(row.warehouseId) ?? row.warehouseId
-    return <tr key={row.id}><td><b>{row.code}</b><small>{row.items.length} dòng hàng</small></td><td>{route}</td><td>{variantNames.get(first?.skuId ?? "") ?? (first?.skuId ? `${first.skuId.slice(0, 8)}…` : "—")}</td><td>{quantity(qty)}</td><td><Status value={row.status} /></td><td>{date(row.createdAt)}</td><td><div className="flex justify-end gap-1"><Button type="button" variant="ghost" size="sm" disabled={pendingId === row.id} onClick={() => onAction("view", row)} className="gap-1 text-slate-500"><Eye size={14} />Chi tiết</Button>{actions(type, row.status).map((action) => <Button key={action.id} type="button" variant={action.primary ? "default" : "ghost"} size="sm" disabled={pendingId === row.id} onClick={() => onAction(action.id, row)} className={action.primary ? "bg-[#16866f] text-white hover:bg-[#0f705d]" : "text-slate-500"}>{action.icon}{action.label}</Button>)}</div></td></tr>
-  })}</tbody></table></TableShell>
+  const [search, setSearch] = useState("")
+  const [status, setStatus] = useState("ALL")
+  const [sort, setSort] = useState("NEWEST")
+  const [page, setPage] = useState(1)
+  const keyword = search.trim().toLocaleLowerCase("vi")
+  const filteredRows = useMemo(() => rows.filter((row) => {
+    if (status !== "ALL" && row.status !== status) return false
+    if (!keyword) return true
+    const route = "fromWarehouseId" in row
+      ? `${warehouseNames.get(row.fromWarehouseId) ?? ""} ${warehouseNames.get(row.toWarehouseId) ?? ""}`
+      : warehouseNames.get(row.warehouseId) ?? ""
+    const products = row.items.map((item) => variantNames.get(item.skuId) ?? item.skuId).join(" ")
+    return [row.code, route, products, row.note].some((value) => value?.toLocaleLowerCase("vi").includes(keyword))
+  }).sort((left, right) => sort === "OLDEST"
+    ? new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime()
+    : new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()), [keyword, rows, sort, status, variantNames, warehouseNames])
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / STOCK_PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+  const paginatedRows = filteredRows.slice((safePage - 1) * STOCK_PAGE_SIZE, safePage * STOCK_PAGE_SIZE)
+  useEffect(() => setPage(1), [keyword, sort, status])
+
+  return <div className="space-y-3">
+    <section className="rounded-2xl border border-slate-200/80 bg-white/95 p-4">
+      <div className="flex flex-wrap gap-3">
+        <label className="relative min-w-[240px] flex-1"><span className="sr-only">Tìm phiếu kho</span><Search size={15} className="absolute left-3 top-3 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Mã phiếu, kho hoặc SKU..." className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-[#16866f]" /></label>
+        <label><span className="sr-only">Lọc trạng thái phiếu</span><select value={status} onChange={(event) => setStatus(event.target.value)} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="ALL">Tất cả trạng thái</option>{[...new Set(rows.map((row) => row.status))].map((value) => <option key={value} value={value}>{statusLabels[value] ?? value}</option>)}</select></label>
+        <label><span className="sr-only">Sắp xếp phiếu</span><select value={sort} onChange={(event) => setSort(event.target.value)} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="NEWEST">Mới nhất</option><option value="OLDEST">Cũ nhất</option></select></label>
+      </div>
+    </section>
+    <TableShell empty={filteredRows.length === 0} loading={loading} emptyTitle={rows.length ? "Không tìm thấy phiếu phù hợp" : undefined} emptyDescription={rows.length ? "Hãy thử từ khóa hoặc trạng thái khác." : undefined}><table className="w-full min-w-[960px] text-left text-sm"><thead><tr><th>Mã phiếu</th><th>{type === "transfer" ? "Tuyến kho" : "Kho"}</th><th>Sản phẩm</th><th>Tổng số lượng</th><th>Trạng thái</th><th>Ngày tạo</th><th className="text-right">Thao tác</th></tr></thead><tbody>{paginatedRows.map((row) => {
+      const first = row.items[0]
+      const totalQty = row.items.reduce((total, item) => total + Number(type === "transfer" ? item.transferQty : type === "stocktake" ? item.snapshotOnHandQty : item.qty ?? 0), 0)
+      const route = "fromWarehouseId" in row ? `${warehouseNames.get(row.fromWarehouseId) ?? row.fromWarehouseId} → ${warehouseNames.get(row.toWarehouseId) ?? row.toWarehouseId}` : warehouseNames.get(row.warehouseId) ?? row.warehouseId
+      const firstProduct = variantNames.get(first?.skuId ?? "") ?? (first?.skuId ? `${first.skuId.slice(0, 8)}…` : "—")
+      return <tr key={row.id}><td><b>{row.code}</b><small>{row.items.length} dòng hàng</small></td><td>{route}</td><td>{firstProduct}{row.items.length > 1 && <small>+{row.items.length - 1} sản phẩm khác</small>}</td><td>{quantity(totalQty)}</td><td><Status value={row.status} /></td><td>{date(row.createdAt)}</td><td><div className="flex justify-end gap-1"><Button type="button" variant="ghost" size="sm" disabled={pendingId === row.id} onClick={() => onAction("view", row)} className="gap-1 text-slate-500"><Eye size={14} />Chi tiết</Button>{actions(type, row.status).map((action) => <Button key={action.id} type="button" variant={action.primary ? "default" : "ghost"} size="sm" disabled={pendingId === row.id} onClick={() => onAction(action.id, row)} className={action.primary ? "bg-[#16866f] text-white hover:bg-[#0f705d]" : "text-slate-500"}>{action.icon}{action.label}</Button>)}</div></td></tr>
+    })}</tbody></table></TableShell>
+    {filteredRows.length > 0 && <nav aria-label="Phân trang phiếu kho" className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-xs text-slate-600"><span>Trang <b>{safePage}</b> / {totalPages} · {STOCK_PAGE_SIZE} phiếu mỗi trang</span><div className="flex gap-2"><Button type="button" variant="outline" size="sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Trang trước</Button><Button type="button" variant="outline" size="sm" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>Trang sau</Button></div></nav>}
+  </div>
 }
 
 function actions(type: "receipt" | "issue" | "transfer" | "stocktake", status: string) {

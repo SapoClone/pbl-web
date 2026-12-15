@@ -34,7 +34,16 @@ export const updateWarehouse = async (id: string, input: Partial<Pick<Warehouse,
 
 export const listStockReceipts = async (warehouseId?: string) => (await gatewayClient.get<StockReceipt[]>(`${INVENTORY}/stock-receipts`, { params: warehouseId ? { warehouseId } : undefined })).data
 export const getStockReceipt = async (id: string) => (await gatewayClient.get<StockReceipt>(`${INVENTORY}/stock-receipts/${id}`)).data
-export type StockReceiptInput = { warehouseId: string; note?: string; autoPost?: boolean; items: Array<{ skuId: string; qty: string; unitCost?: number }> }
+export type StockReceiptInput = {
+  warehouseId: string
+  code?: string
+  sourceType?: "MANUAL" | "PURCHASE_ORDER" | "RETURN" | "ADJUSTMENT"
+  purchaseOrderId?: string
+  supplierId?: string
+  note?: string
+  autoPost?: boolean
+  items: Array<{ skuId: string; qty: string; unitCost?: number; unitName?: string; conversionFactor?: string }>
+}
 export const createStockReceipt = async (input: StockReceiptInput) => (await gatewayClient.post<StockReceipt>(`${INVENTORY}/stock-receipts`, input, idempotency())).data
 export const receiveStock = async (input: StockReceiptInput | { branchId: string; items: Array<{ sku: string; quantity: number }> }) => {
   if ("warehouseId" in input) return createStockReceipt(input)

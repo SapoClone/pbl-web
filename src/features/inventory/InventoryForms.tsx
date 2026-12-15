@@ -1,9 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react"
-import { Plus, Trash2, X } from "lucide-react"
+import { Plus, Search, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CatalogVariant } from "@/api/catalog/variants"
 import type { Stocktake, Warehouse } from "@/api/inventory/stock"
 import type { Branch } from "@/api/platform/branches"
+import type { PurchaseOrder, Supplier } from "@/api/inventory/procurement"
 
 export type InventoryFormMode =
   | "receipt"
@@ -41,6 +42,9 @@ export type InventorySubmitValue = {
   isDefault?: boolean
   address?: string
   note?: string
+  sourceType?: "MANUAL" | "PURCHASE_ORDER" | "RETURN" | "ADJUSTMENT"
+  purchaseOrderId?: string
+  supplierId?: string
 }
 
 const titles: Record<InventoryFormMode, { title: string; description: string }> =
@@ -79,6 +83,7 @@ const money = (value: number) => `${value.toLocaleString("vi-VN")} ₫`
 type DraftLine = {
   id: string
   skuId: string
+  search: string
   qty: string
   unitCost: string
 }
@@ -86,8 +91,11 @@ type DraftLine = {
 export function InventoryForm({
   mode,
   warehouses,
+  initialWarehouseId,
   variants,
   branches,
+  suppliers = [],
+  purchaseOrders = [],
   isPending,
   error,
   onClose,
@@ -95,19 +103,22 @@ export function InventoryForm({
 }: {
   mode: InventoryFormMode
   warehouses: Warehouse[]
+  initialWarehouseId?: string
   variants: CatalogVariant[]
   branches: Branch[]
+  suppliers?: Supplier[]
+  purchaseOrders?: PurchaseOrder[]
   isPending: boolean
   error?: string
   onClose: () => void
   onSubmit: (value: InventorySubmitValue) => Promise<void>
 }) {
   const [warehouseId, setWarehouseId] = useState(
-    warehouses.find((item) => item.isDefault)?.id ?? warehouses[0]?.id ?? ""
+    initialWarehouseId ?? warehouses.find((item) => item.isDefault)?.id ?? warehouses[0]?.id ?? ""
   )
   const [toWarehouseId, setToWarehouseId] = useState("")
   const [lines, setLines] = useState<DraftLine[]>([
-    { id: "line-1", skuId: "", qty: "1", unitCost: "" }
+    { id: "line-1", skuId: "", search: "", qty: "", unitCost: "" }
   ])
   const [stocktakeSkuIds, setStocktakeSkuIds] = useState<string[]>([])
   const [autoPost, setAutoPost] = useState(false)
@@ -121,6 +132,35 @@ export function InventoryForm({
   const [address, setAddress] = useState("")
   const [isDefault, setIsDefault] = useState(false)
   const [localError, setLocalError] = useState("")
+  const [openProductLineId, setOpenProductLineId] = useState<string | null>(null)
+  const [sourceType, setSourceType] = useState<NonNullable<InventorySubmitValue["sourceType"]>>("MANUAL")
+  const [supplierId, setSupplierId] = useState("")
+  const [purchaseOrderId, setPurchaseOrderId] = useState("")
+
+  const availablePurchaseOrders = useMemo(
+    () => purchaseOrders.filter((item) => item.warehouseId === warehouseId && ["APPROVED", "PARTIALLY_RECEIVED"].includes(item.status)),
+    [purchaseOrders, warehouseId]
+  )
+
+  const selectPurchaseOrder = (id: string) => {
+    setPurchaseOrderId(id)
+    const order = availablePurchaseOrders.find((item) => item.id === id)
+    if (!order) return
+    setSupplierId(order.supplierId)
+    const remainingLines = order.items.filter((item) => Number(item.remainingQty) > 0)
+    if (remainingLines.length) {
+      setLines(remainingLines.map((item, index) => {
+        const product = variants.find((variant) => variant.variantId === item.skuId)
+        return {
+          id: `po-line-${item.id || index}`,
+          skuId: item.skuId,
+          search: product ? `${product.name}${product.label ? ` - ${product.label}` : ""} (${product.skuCode})` : item.skuId,
+          qty: String(Number(item.remainingQty)),
+          unitCost: String(item.unitCost)
+        }
+      }))
+    }
+  }
 
   const destinationWarehouses = useMemo(
     () =>
@@ -136,7 +176,8 @@ export function InventoryForm({
       {
         id: `line-${Date.now()}-${prev.length}`,
         skuId: "",
-        qty: "1",
+        search: "",
+        qty: "",
         unitCost: ""
       }
     ])
@@ -151,14 +192,9 @@ export function InventoryForm({
       prev.map((line) => {
         if (line.id !== id) return line
         if (field === "skuId") {
-          const found = variants.find((v) => v.variantId === value)
           return {
             ...line,
-            skuId: value,
-            unitCost:
-              !line.unitCost && found?.price
-                ? String(Math.round(found.price * 0.65))
-                : line.unitCost
+            skuId: value
           }
         }
         return { ...line, [field]: value }
@@ -203,6 +239,9 @@ export function InventoryForm({
     }
 
     if (!warehouseId) return setLocalError("Vui lòng chọn kho thao tác.")
+
+    if (mode === "receipt" && sourceType === "PURCHASE_ORDER" && !purchaseOrderId)
+      return setLocalError("Vui lòng chọn đơn mua hàng.")
 
     if (mode === "stocktake") {
       await onSubmit({
@@ -256,7 +295,13 @@ export function InventoryForm({
       items: validLines,
       autoPost,
       reasonCode,
-      note: note.trim() || undefined
+      note: note.trim() || undefined,
+      ...(mode === "receipt" ? {
+        code: code.trim() || undefined,
+        sourceType,
+        purchaseOrderId: sourceType === "PURCHASE_ORDER" ? purchaseOrderId : undefined,
+        supplierId: supplierId || undefined
+      } : {})
     })
   }
 
@@ -362,23 +407,90 @@ export function InventoryForm({
             </>
           ) : (
             <>
-              <label className={labelClass}>
-                {mode === "transfer" ? "Kho xuất *" : "Kho *"}
-                <select
-                  className={inputClass}
-                  value={warehouseId}
-                  onChange={(event) => setWarehouseId(event.target.value)}
-                >
-                  <option value="">Chọn kho</option>
-                  {warehouses
-                    .filter((item) => item.status === "ACTIVE")
-                    .map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name} ({item.code})
-                      </option>
-                    ))}
-                </select>
-              </label>
+              {mode !== "receipt" && (
+                <label className={labelClass}>
+                  {mode === "transfer" ? "Kho xuất *" : "Kho *"}
+                  <select
+                    className={inputClass}
+                    value={warehouseId}
+                    onChange={(event) => setWarehouseId(event.target.value)}
+                  >
+                    <option value="">Chọn kho</option>
+                    {warehouses
+                      .filter((item) => item.status === "ACTIVE")
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name} ({item.code})
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+
+              {mode === "receipt" && (
+                <>
+                  <label className={labelClass}>
+                    Nguồn nhập *
+                    <select
+                      className={inputClass}
+                      value={sourceType}
+                      onChange={(event) => {
+                        const next = event.target.value as NonNullable<InventorySubmitValue["sourceType"]>
+                        setSourceType(next)
+                        if (next !== "PURCHASE_ORDER") setPurchaseOrderId("")
+                      }}
+                    >
+                      <option value="MANUAL">Nhập thủ công</option>
+                      <option value="PURCHASE_ORDER">Từ đơn mua hàng</option>
+                      <option value="RETURN">Hàng trả lại</option>
+                      <option value="ADJUSTMENT">Điều chỉnh tăng</option>
+                    </select>
+                  </label>
+
+                  <label className={labelClass}>
+                    Mã phiếu
+                    <input
+                      className={inputClass}
+                      value={code}
+                      maxLength={64}
+                      onChange={(event) => setCode(event.target.value.toUpperCase())}
+                      placeholder="Để trống để hệ thống tự tạo"
+                    />
+                  </label>
+
+                  {sourceType === "PURCHASE_ORDER" && (
+                    <label className={`${labelClass} sm:col-span-2`}>
+                      Đơn mua hàng *
+                      <select className={inputClass} value={purchaseOrderId} onChange={(event) => selectPurchaseOrder(event.target.value)}>
+                        <option value="">Chọn đơn mua hàng của kho hiện tại</option>
+                        {availablePurchaseOrders.map((item) => (
+                          <option key={item.id} value={item.id}>{item.code}</option>
+                        ))}
+                      </select>
+                      {!availablePurchaseOrders.length && (
+                        <span className="mt-1 block text-[11px] font-normal text-amber-600">Kho hiện tại không có đơn mua đã duyệt đang chờ nhận.</span>
+                      )}
+                    </label>
+                  )}
+
+                  {(sourceType === "MANUAL" || sourceType === "PURCHASE_ORDER" || sourceType === "RETURN") && (
+                    <label className={`${labelClass} sm:col-span-2`}>
+                      Nhà cung cấp {sourceType === "PURCHASE_ORDER" ? "(theo đơn mua)" : ""}
+                      <select
+                        className={inputClass}
+                        value={supplierId}
+                        disabled={sourceType === "PURCHASE_ORDER"}
+                        onChange={(event) => setSupplierId(event.target.value)}
+                      >
+                        <option value="">Không chọn nhà cung cấp</option>
+                        {suppliers.filter((item) => item.status === "ACTIVE" || item.id === supplierId).map((item) => (
+                          <option key={item.id} value={item.id}>{item.name} ({item.code})</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
 
               {mode === "transfer" && (
                 <label className={labelClass}>
@@ -474,56 +586,92 @@ export function InventoryForm({
                 </div>
               ) : (
                 <div className="sm:col-span-2">
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex items-center">
                     <span className={labelClass}>
                       Danh sách hàng hóa ({lines.length} dòng) *
                     </span>
-                    <button
-                      type="button"
-                      onClick={addLine}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#e6f5ee] px-2.5 py-1 text-xs font-semibold text-[#16866f] transition hover:bg-[#d4ede2]"
-                    >
-                      <Plus size={13} /> Thêm dòng SKU
-                    </button>
                   </div>
 
-                  <div className="max-h-64 space-y-2.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+                  <div className="space-y-2.5 overflow-visible rounded-xl border border-slate-200 bg-slate-50/50 p-3">
                     {lines.map((line, index) => (
                       <div
                         key={line.id}
-                        className={`grid items-end gap-2.5 rounded-lg border border-slate-200/80 bg-white p-2.5 ${
-                          mode === "receipt"
-                            ? "sm:grid-cols-[1fr_110px_140px_36px]"
-                            : "sm:grid-cols-[1fr_130px_36px]"
-                        }`}
+                        className={`relative grid gap-2.5 rounded-lg border border-slate-200/80 bg-white p-3 ${mode === "receipt" ? "grid-cols-2" : "grid-cols-1"}`}
                       >
-                        <label className="text-[11px] font-medium text-slate-600">
-                          Sản phẩm #{index + 1} *
-                          <select
-                            className={inputClass}
-                            value={line.skuId}
-                            onChange={(e) =>
-                              updateLine(line.id, "skuId", e.target.value)
-                            }
-                          >
-                            <option value="">Chọn sản phẩm</option>
-                            {variants.map((item) => (
-                              <option
-                                key={item.variantId}
-                                value={item.variantId}
+                        <div className={`relative pr-10 text-[11px] font-medium text-slate-600 ${mode === "receipt" ? "col-span-2" : ""}`}>
+                          <label htmlFor={`product-${line.id}`}>Sản phẩm #{index + 1} *</label>
+                          <span className="mt-1 flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 transition focus-within:border-[#16866f] focus-within:ring-4 focus-within:ring-[#16866f]/10">
+                            <Search aria-hidden="true" size={15} className="shrink-0 text-slate-400" />
+                            <input
+                              id={`product-${line.id}`}
+                              role="combobox"
+                              aria-label={`Sản phẩm #${index + 1}`}
+                              aria-expanded={openProductLineId === line.id}
+                              aria-controls={`product-options-${line.id}`}
+                              aria-autocomplete="list"
+                              readOnly={Boolean(line.skuId)}
+                              className={`min-w-0 flex-1 bg-transparent text-sm outline-none ${line.skuId ? "cursor-default font-medium text-[#163d36]" : ""}`}
+                              value={line.search}
+                              onFocus={() => {
+                                if (!line.skuId) setOpenProductLineId(line.id)
+                              }}
+                              onChange={(event) => {
+                                if (line.skuId) return
+                                updateLine(line.id, "search", event.target.value)
+                                setOpenProductLineId(line.id)
+                              }}
+                              placeholder="Tìm theo tên sản phẩm hoặc SKU"
+                            />
+                            {line.skuId && !(mode === "receipt" && sourceType === "PURCHASE_ORDER") && (
+                              <button
+                                type="button"
+                                aria-label={`Xóa sản phẩm #${index + 1}`}
+                                onClick={() => {
+                                  updateLine(line.id, "skuId", "")
+                                  updateLine(line.id, "search", "")
+                                  setOpenProductLineId(line.id)
+                                }}
+                                className="shrink-0 text-slate-400 hover:text-slate-700"
                               >
-                                {item.name}
-                                {item.label ? ` - ${item.label}` : ""} (
-                                {item.skuCode})
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                                <X size={14} />
+                              </button>
+                            )}
+                          </span>
+                          {openProductLineId === line.id && !line.skuId && (
+                            <div id={`product-options-${line.id}`} role="listbox" aria-label={`Kết quả sản phẩm #${index + 1}`} className="absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                              {variants.filter((item) => {
+                                const keyword = line.search.trim().toLocaleLowerCase("vi")
+                                return !keyword || [item.name, item.label, item.skuCode].some((value) => value?.toLocaleLowerCase("vi").includes(keyword))
+                              }).length ? variants.filter((item) => {
+                                const keyword = line.search.trim().toLocaleLowerCase("vi")
+                                return !keyword || [item.name, item.label, item.skuCode].some((value) => value?.toLocaleLowerCase("vi").includes(keyword))
+                              }).map((item) => (
+                                <button
+                                  key={item.variantId}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={false}
+                                  onClick={() => {
+                                    updateLine(line.id, "skuId", item.variantId)
+                                    updateLine(line.id, "search", `${item.name}${item.label ? ` - ${item.label}` : ""} (${item.skuCode})`)
+                                    setOpenProductLineId(null)
+                                  }}
+                                  className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50"
+                                >
+                                  <span className="font-medium text-[#163d36]">{item.name}{item.label ? ` - ${item.label}` : ""}</span>
+                                  <small className="mt-0.5 block text-xs text-slate-500">SKU: {item.skuCode}</small>
+                                </button>
+                              )) : (
+                                <p className="px-3 py-4 text-center text-sm font-normal text-slate-500">Không tìm thấy sản phẩm phù hợp.</p>
+                              )}
+                            </div>
+                          )}
+                        </div>
 
                         <label className="text-[11px] font-medium text-slate-600">
                           Số lượng *
                           <input
-                            className={inputClass}
+                            className={`${inputClass} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                             type="number"
                             min="0.001"
                             step="0.001"
@@ -538,11 +686,10 @@ export function InventoryForm({
                           <label className="text-[11px] font-medium text-slate-600">
                             Giá vốn / ĐV (₫)
                             <input
-                              className={inputClass}
+                              className={`${inputClass} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                               type="number"
                               min="0"
                               step="1"
-                              placeholder="Tùy chọn"
                               value={line.unitCost}
                               onChange={(e) =>
                                 updateLine(line.id, "unitCost", e.target.value)
@@ -553,15 +700,24 @@ export function InventoryForm({
 
                         <button
                           type="button"
-                          disabled={lines.length === 1}
+                          disabled={lines.length === 1 || (mode === "receipt" && sourceType === "PURCHASE_ORDER")}
                           onClick={() => removeLine(line.id)}
                           title="Xóa dòng"
-                          className="flex h-10 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                          className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-red-600 transition hover:bg-red-100 hover:text-red-700 disabled:cursor-not-allowed disabled:bg-red-50/50 disabled:text-red-300"
                         >
                           <Trash2 size={15} />
                         </button>
                       </div>
                     ))}
+                    {!(mode === "receipt" && sourceType === "PURCHASE_ORDER") && (
+                      <button
+                        type="button"
+                        onClick={addLine}
+                        className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-[#16866f]/35 bg-[#e6f5ee] px-3 py-2 text-xs font-semibold text-[#16866f] transition hover:bg-[#d4ede2]"
+                      >
+                        <Plus size={13} /> Thêm dòng SKU
+                      </button>
+                    )}
                   </div>
 
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#f4fbf8] px-3.5 py-2 text-xs text-slate-600">
@@ -588,12 +744,13 @@ export function InventoryForm({
                 <input
                   className={inputClass}
                   value={note}
+                  maxLength={500}
                   onChange={(event) => setNote(event.target.value)}
                   placeholder="Nhập số hóa đơn gốc, người giao nhận hoặc ghi chú nội bộ..."
                 />
               </label>
 
-              {(mode === "receipt" || mode === "issue") && (
+              {((mode === "receipt" && sourceType !== "PURCHASE_ORDER") || mode === "issue") && (
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 sm:col-span-2">
                   <input
                     type="checkbox"
@@ -634,7 +791,9 @@ export function InventoryForm({
               ? "Đang lưu..."
               : mode === "warehouse"
                 ? "Tạo kho"
-                : autoPost
+                : mode === "receipt" && sourceType === "PURCHASE_ORDER"
+                  ? "Nhận hàng từ đơn mua"
+                  : autoPost
                   ? "Tạo & Ghi sổ ngay"
                   : "Tạo phiếu"}
           </Button>
