@@ -258,9 +258,7 @@ export function SkuMappingsPanel({
   })
 
   const activeConnection =
-    connections.find((c) => c.id === selectedConnectionId) ??
-    connections.find((c) => c.provider === "LAZADA") ??
-    connections[0]
+    connections.find((c) => c.id === selectedConnectionId) ?? connections[0]
 
   return (
     <div className="space-y-4">
@@ -303,7 +301,9 @@ export function SkuMappingsPanel({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {activeConnection && onOpenAutoMatch ? (
+          {activeConnection &&
+          onOpenAutoMatch &&
+          getChannelProvider(activeConnection.provider).supportsProductSync ? (
             <Button
               type="button"
               variant="outline"
@@ -643,6 +643,8 @@ function SkuMappingFormModal({
             </select>
           </label>
 
+          {connections.find((c) => c.id === connectionId)?.provider ===
+            "LAZADA" && (
           <div className="rounded-xl border border-[#cce8dc] bg-[#f2fbf6] p-3">
             <label className="block text-xs font-semibold text-[#147853]">
               Dán nhanh mã Lazada ShopSKU (Tự động tách Mã sản phẩm & Mã phân
@@ -655,6 +657,7 @@ function SkuMappingFormModal({
               />
             </label>
           </div>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-medium text-slate-700">
@@ -924,9 +927,7 @@ export function SyncJobsPanel({
 
   const connMap = new Map(connections.map((c) => [c.id, c]))
   const activeConnection =
-    connections.find((c) => c.id === selectedConnectionId) ??
-    connections.find((c) => c.provider === "LAZADA") ??
-    connections[0]
+    connections.find((c) => c.id === selectedConnectionId) ?? connections[0]
 
   const filtered = jobs.filter((j) => {
     if (selectedConnectionId && j.connectionId !== selectedConnectionId)

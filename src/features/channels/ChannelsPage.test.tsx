@@ -122,10 +122,10 @@ describe("Lazada integration utilities & Omnichannel features", () => {
     // Navigate to Conflicts tab and resolve open SKU_UNMAPPED conflict
     fireEvent.click(screen.getByText("Xung đột"))
     expect(screen.getByText("CNF-000004")).toBeInTheDocument()
-    expect(
-      screen.getByText("Chưa liên kết hàng hóa (Chưa khớp SKU)")
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getByText("Xử lý & Ánh xạ"))
+    // the demo also holds an open conflict of a non-Lazada channel
+    expect(screen.getByText("CNF-000005")).toBeInTheDocument()
+    const lazadaRow = screen.getByText("CNF-000004").closest("tr") as HTMLElement
+    fireEvent.click(within(lazadaRow).getByText("Xử lý & Ánh xạ"))
     fireEvent.click(screen.getByText("Xác nhận xử lý"))
 
     await waitFor(() => {
@@ -211,7 +211,16 @@ describe("Lazada integration utilities & Omnichannel features", () => {
     expect(screen.queryByText(/^Ủy quyền/)).not.toBeInTheDocument()
     expect(screen.queryByText("Đẩy tồn kho")).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByText("Webhook & Health"))
+    const wooCard = screen
+      .getByRole("heading", { name: "woo.example.com" })
+      .closest("article") as HTMLElement
+    // WooCommerce is order-only: no inventory push, no product listing sync
+    expect(within(wooCard).queryByText("Cấu hình đồng bộ")).not.toBeInTheDocument()
+    expect(within(wooCard).queryByText("Gợi ý nối SKU")).not.toBeInTheDocument()
+    expect(within(wooCard).queryByText("Dự phòng / Đẩy tồn")).not.toBeInTheDocument()
+    expect(within(wooCard).getByText("Tải đơn hàng")).toBeInTheDocument()
+
+    fireEvent.click(within(wooCard).getByText("Webhook & Health"))
     await waitFor(() =>
       expect(screen.getByText(/bạn không cần cấu hình thêm/)).toBeInTheDocument()
     )
@@ -226,7 +235,25 @@ describe("Lazada integration utilities & Omnichannel features", () => {
     expect(screen.getByText("Cấp lại quyền")).toBeInTheDocument()
 
     fireEvent.click(within(filter).getByRole("button", { name: /Shopee/ }))
-    expect(screen.getByText("Chưa có kết nối Shopee nào.")).toBeInTheDocument()
+    expect(screen.getByText("Mộc Store Shopee Mall")).toBeInTheDocument()
+    expect(screen.queryByText("Mộc Store Official Lazada")).not.toBeInTheDocument()
+  })
+
+  it("shows all three channels in the demo and only offers the Lazada ShopSKU helper for Lazada", () => {
+    renderWithQueryClient(<ChannelsPage />)
+    expect(screen.getByText("Mộc Store Official Lazada")).toBeInTheDocument()
+    expect(screen.getByText("Mộc Store Shopee Mall")).toBeInTheDocument()
+    expect(screen.getByText("Mộc Store Website")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText("Ghép SKU"))
+    fireEvent.click(screen.getByText("Liên kết mã hàng (SKU) mới"))
+    const shopSku = "VD: 13504402059_VNAMZ-117553898643"
+    expect(screen.getByPlaceholderText(shopSku)).toBeInTheDocument()
+    const dialog = screen.getByPlaceholderText(shopSku).closest("form") as HTMLElement
+    fireEvent.change(within(dialog).getByRole("combobox", { name: /Gian hàng/ }), {
+      target: { value: "77777777-7777-4777-8777-777777777773" }
+    })
+    expect(screen.queryByPlaceholderText(shopSku)).not.toBeInTheDocument()
   })
 
   it("WooCommerce card: disconnect with confirm, then reconnect; never shows the Lazada authorize button", async () => {
