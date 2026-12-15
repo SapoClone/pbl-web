@@ -6,7 +6,7 @@ import {
   within
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   buildMarketplaceWebhookUrl,
   extractOAuthCodeAndState,
@@ -227,6 +227,70 @@ describe("Lazada integration utilities & Omnichannel features", () => {
 
     fireEvent.click(within(filter).getByRole("button", { name: /Shopee/ }))
     expect(screen.getByText("Chưa có kết nối Shopee nào.")).toBeInTheDocument()
+  })
+
+  it("WooCommerce card: disconnect with confirm, then reconnect; never shows the Lazada authorize button", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true)
+    renderWithQueryClient(<ChannelsPage />)
+
+    const connectStore = async (name: string) => {
+      fireEvent.change(screen.getByPlaceholderText("ck_..."), {
+        target: { value: "ck_demo" }
+      })
+      fireEvent.change(screen.getByPlaceholderText("cs_..."), {
+        target: { value: "cs_demo" }
+      })
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: /WooCommerce/ })).getByRole(
+          "button",
+          { name }
+        )
+      )
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Thêm kênh" }))
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "Thêm kênh bán hàng" })
+      ).getByText("WooCommerce")
+    )
+    fireEvent.change(screen.getByPlaceholderText("https://shop.example.com"), {
+      target: { value: "https://woo.example.com" }
+    })
+    await connectStore("Kết nối")
+    const card = (
+      await screen.findByRole("heading", { name: "woo.example.com" })
+    ).closest("article") as HTMLElement
+
+    expect(within(card).getByRole("button", { name: /Cập nhật key/ })).toBeInTheDocument()
+    expect(within(card).queryByText(/^Ủy quyền/)).not.toBeInTheDocument()
+
+    // Cập nhật key: modal is prefilled and the site is read-only
+    fireEvent.click(within(card).getByRole("button", { name: /Cập nhật key/ }))
+    const site = screen.getByPlaceholderText("https://shop.example.com")
+    expect(site).toHaveValue("https://woo.example.com")
+    expect(site).toHaveAttribute("readonly")
+    fireEvent.click(screen.getByRole("button", { name: "Hủy" }))
+
+    // Ngắt kết nối asks for confirmation first
+    confirmSpy.mockReturnValueOnce(false)
+    fireEvent.click(within(card).getByRole("button", { name: /Ngắt kết nối/ }))
+    expect(within(card).queryByText("Đã ngắt kết nối")).not.toBeInTheDocument()
+    fireEvent.click(within(card).getByRole("button", { name: /Ngắt kết nối/ }))
+    await waitFor(() =>
+      expect(within(card).getByText("Đã ngắt kết nối")).toBeInTheDocument()
+    )
+
+    // A disconnected store can only be reconnected (no disconnect, no Lazada authorize)
+    expect(within(card).queryByRole("button", { name: /Ngắt kết nối/ })).not.toBeInTheDocument()
+    expect(within(card).queryByText(/^Ủy quyền/)).not.toBeInTheDocument()
+    fireEvent.click(within(card).getByRole("button", { name: "Kết nối lại" }))
+    await connectStore("Kết nối lại")
+    await waitFor(() =>
+      expect(within(card).queryByText("Đã ngắt kết nối")).not.toBeInTheDocument()
+    )
+    expect(within(card).getByRole("button", { name: /Cập nhật key/ })).toBeInTheDocument()
+    confirmSpy.mockRestore()
   })
 
   it("displays Lazada channel badges and external order codes in OrderTable", () => {

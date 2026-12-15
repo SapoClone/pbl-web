@@ -7,6 +7,7 @@ import {
   validateWooCommerceForm,
   type WooCommerceFormValues
 } from "@/api/integration"
+import type { ChannelConnection } from "@/api/integration"
 import type { Branch } from "@/api/platform/branches"
 import { WooCommerceConnectModal } from "./WooCommerceConnectModal"
 
@@ -68,8 +69,10 @@ describe("validateWooCommerceForm", () => {
 })
 
 describe("mapWooCommerceError", () => {
-  it("maps 401", () => {
-    expect(mapWooCommerceError(axiosError(401))).toMatch(/không đúng/)
+  it("maps 401 and 403 to the Read/Write key permission hint", () => {
+    for (const status of [401, 403]) {
+      expect(mapWooCommerceError(axiosError(status))).toMatch(/Read\/Write/)
+    }
   })
   it("maps 503 REST API missing", () => {
     expect(mapWooCommerceError(axiosError(503, "REST API not found"))).toMatch(
@@ -154,6 +157,76 @@ describe("WooCommerceConnectModal", () => {
       expect.objectContaining({ consumerSecret: SECRET, branchId: "b1" })
     )
     expect(screen.getByPlaceholderText("cs_...")).toHaveValue("")
+  })
+
+  it("changes the key of an existing store: site read-only and prefilled, only key/secret typed", async () => {
+    connectMock.mockResolvedValue({ id: "c1", shopName: "Shop A" })
+    const onConnected = vi.fn()
+    const connection = {
+      id: "c1",
+      provider: "WOOCOMMERCE",
+      externalShopId: "https://shop.example.com",
+      shopName: "Shop A",
+      branchId: "b1",
+      warehouseId: null,
+      status: "CONNECTED"
+    } as unknown as ChannelConnection
+    render(
+      <WooCommerceConnectModal
+        branches={branches}
+        warehouses={[]}
+        connection={connection}
+        onClose={() => undefined}
+        onConnected={onConnected}
+      />
+    )
+    const site = screen.getByPlaceholderText("https://shop.example.com")
+    expect(site).toHaveValue("https://shop.example.com")
+    expect(site).toHaveAttribute("readonly")
+    expect(screen.getByDisplayValue("Shop A")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("CN1")).toBeInTheDocument()
+    expect(screen.getByRole("heading")).toHaveTextContent(/Cập nhật khóa/)
+
+    fireEvent.change(screen.getByPlaceholderText("ck_..."), {
+      target: { value: "ck_new" }
+    })
+    fireEvent.change(screen.getByPlaceholderText("cs_..."), {
+      target: { value: SECRET }
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Cập nhật key" }))
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    expect(connectMock).toHaveBeenCalledWith({
+      siteUrl: "https://shop.example.com",
+      consumerKey: "ck_new",
+      consumerSecret: SECRET,
+      shopName: "Shop A",
+      branchId: "b1"
+    })
+    expect(document.body.innerHTML).not.toContain(SECRET)
+  })
+
+  it("labels the submit 'Kết nối lại' for a disconnected store", () => {
+    render(
+      <WooCommerceConnectModal
+        branches={branches}
+        warehouses={[]}
+        connection={
+          {
+            id: "c1",
+            externalShopId: "shop.example.com",
+            shopName: "Shop A",
+            branchId: "b1",
+            status: "DISCONNECTED"
+          } as unknown as ChannelConnection
+        }
+        onClose={() => undefined}
+        onConnected={() => undefined}
+      />
+    )
+    expect(screen.getByRole("button", { name: "Kết nối lại" })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText("https://shop.example.com")).toHaveValue(
+      "https://shop.example.com"
+    )
   })
 
   it("blocks submit on invalid input", () => {
