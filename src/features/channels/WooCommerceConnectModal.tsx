@@ -64,12 +64,14 @@ export function WooCommerceGuide() {
         </ul>
       </section>
       <section>
-        <h4 className="font-semibold">4. Giới hạn hiện tại</h4>
+        <h4 className="font-semibold">4. Phạm vi đồng bộ</h4>
         <ul className="ml-4 list-disc">
-          <li>Chỉ nhận đơn hàng về hệ thống.</li>
+          <li>Nhận đơn hàng về hệ thống qua webhook.</li>
           <li>
-            Chưa đẩy tồn kho và chưa đồng bộ danh sách sản phẩm lên WooCommerce.
+            Đẩy tồn kho lên sản phẩm WooCommerce và lấy danh sách sản phẩm để nối
+            SKU (khóa REST cần quyền Read/Write).
           </li>
+          <li>Giá bán và nội dung sản phẩm chưa được đẩy lên WooCommerce.</li>
         </ul>
       </section>
       <section>
