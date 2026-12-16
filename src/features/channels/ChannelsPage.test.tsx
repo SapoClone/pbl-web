@@ -156,7 +156,7 @@ describe("Lazada integration utilities & Omnichannel features", () => {
     const picker = screen.getByRole("dialog", { name: "Thêm kênh bán hàng" })
     expect(within(picker).getByText("Lazada")).toBeInTheDocument()
     expect(within(picker).getByText("Shopee")).toBeInTheDocument()
-    expect(within(picker).getByText(/Chỉ nhận đơn hàng/)).toBeInTheDocument()
+    expect(within(picker).getByText(/Nhận đơn hàng từ website/)).toBeInTheDocument()
 
     fireEvent.click(within(picker).getByText("Shopee"))
     expect(
@@ -209,15 +209,15 @@ describe("Lazada integration utilities & Omnichannel features", () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByText("Cấp lại quyền")).not.toBeInTheDocument()
     expect(screen.queryByText(/^Ủy quyền/)).not.toBeInTheDocument()
-    expect(screen.queryByText("Đẩy tồn kho")).not.toBeInTheDocument()
 
     const wooCard = screen
       .getByRole("heading", { name: "woo.example.com" })
       .closest("article") as HTMLElement
-    // WooCommerce is order-only: no inventory push, no product listing sync
-    expect(within(wooCard).queryByText("Cấu hình đồng bộ")).not.toBeInTheDocument()
-    expect(within(wooCard).queryByText("Gợi ý nối SKU")).not.toBeInTheDocument()
-    expect(within(wooCard).queryByText("Dự phòng / Đẩy tồn")).not.toBeInTheDocument()
+    // WooCommerce pushes stock and lists products too
+    expect(within(wooCard).getByText("Cấu hình đồng bộ")).toBeInTheDocument()
+    expect(within(wooCard).getByText("Gợi ý nối SKU")).toBeInTheDocument()
+    expect(within(wooCard).getByText("Dự phòng / Đẩy tồn")).toBeInTheDocument()
+    expect(within(wooCard).getByText("Đẩy tồn kho")).toBeInTheDocument()
     expect(within(wooCard).getByText("Tải đơn hàng")).toBeInTheDocument()
 
     fireEvent.click(within(wooCard).getByText("Webhook & Health"))
