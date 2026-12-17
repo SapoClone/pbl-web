@@ -769,12 +769,14 @@ export function ChannelsPage() {
         )
         return
       }
+      // The push runs in the background worker: a real store takes seconds per
+      // item, and a request that waits for it is cut by the gateway.
       const res = await triggerInventorySync(connectionId, {
-        executeImmediately: true
+        executeImmediately: false
       })
       await refreshAll()
       setMessage(
-        `Đã đẩy tồn kho lên sàn qua tiến trình ${res.job.code} (${res.job.status}).`
+        `Đã xếp lịch đẩy tồn kho lên sàn (${res.job.code}). Tiến trình chạy nền, xem kết quả ở tab Tác vụ đồng bộ.`
       )
     })
   }
