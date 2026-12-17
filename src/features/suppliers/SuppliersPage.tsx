@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import axios from "axios"
 import {
   Check,
@@ -19,6 +19,7 @@ import { TableSkeleton } from "@/components/ui/table-skeleton"
 import { Button } from "@/components/ui/button"
 import { listActiveVariants, type CatalogVariant } from "@/api/catalog/variants"
 import { listWarehouses, type Warehouse } from "@/api/inventory/stock"
+import { listBranches, type Branch } from "@/api/platform/branches"
 import {
   approvePurchaseOrder,
   cancelPurchaseOrder,
@@ -143,6 +144,7 @@ const DEMO_PURCHASE_SUMMARY: PurchaseOrderSummary = {
   dueThisWeekCount: 1,
   payableAmount: 100700000
 }
+const UNASSIGNED_WAREHOUSE_SCOPE = "unassigned-warehouses"
 const input =
   "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none transition focus:border-[#16866f] focus:ring-4 focus:ring-[#16866f]/10"
 const money = (v: number) => `${v.toLocaleString("vi-VN")} ₫`
@@ -212,6 +214,11 @@ export function SuppliersPage() {
     queryFn: () => getPurchaseOrderSummary(),
     enabled: !demo
   })
+  const branches = useQuery({
+    queryKey: ["branches"],
+    queryFn: listBranches,
+    enabled: !demo
+  })
   const warehouses = useQuery({
     queryKey: ["inventory-warehouses"],
     queryFn: () => listWarehouses(),
@@ -270,11 +277,20 @@ export function SuppliersPage() {
       setError("")
       await refresh()
     },
-    onError: (e) => setError(apiError(e))
+    onError: (e) =>
+      setError(
+        e instanceof Error && !axios.isAxiosError(e) ? e.message : apiError(e)
+      )
   })
 
-  const supplierList = demo ? DEMO_SUPPLIERS : suppliers.data ?? []
-  const purchaseList = demo ? DEMO_PURCHASE_ORDERS : purchases.data ?? []
+  const supplierList = useMemo(
+    () => (demo ? DEMO_SUPPLIERS : suppliers.data ?? []),
+    [demo, suppliers.data]
+  )
+  const purchaseList = useMemo(
+    () => (demo ? DEMO_PURCHASE_ORDERS : purchases.data ?? []),
+    [demo, purchases.data]
+  )
   const summaryData = demo ? DEMO_PURCHASE_SUMMARY : purchaseSummary.data
 
   const pos = useMemo(() => {
@@ -478,6 +494,7 @@ export function SuppliersPage() {
       {purchaseForm && (
         <PurchaseForm
           suppliers={suppliers.data ?? []}
+          branches={branches.data?.data ?? []}
           warehouses={warehouses.data ?? []}
           variants={variants.data ?? []}
           close={() => setPurchaseForm(false)}
@@ -762,18 +779,61 @@ function SupplierFormFields({
   const [error, setError] = useState("")
   const m = useMutation({
     mutationFn: async () => {
-      if (!initial) return createSupplier(v)
+      const code = v.code.trim()
+      const name = v.name.trim()
+      const phone = v.phone.trim()
+      const email = v.email.trim()
+      const taxCode = v.taxCode.trim()
+
+      if (!code || !name) {
+        throw new Error("Vui lòng nhập mã và tên nhà cung cấp.")
+      }
+      if (!/^[A-Za-z0-9_-]+$/.test(code)) {
+        throw new Error("Mã nhà cung cấp chỉ được dùng chữ, số, dấu gạch ngang hoặc dấu gạch dưới.")
+      }
+      if (phone && !/^\+?[0-9]{8,15}$/.test(phone)) {
+        throw new Error("Số điện thoại phải gồm 8–15 chữ số, có thể bắt đầu bằng dấu +.")
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error("Email nhà cung cấp chưa đúng định dạng.")
+      }
+      if (taxCode && !/^[0-9]{10}([0-9]{3})?$/.test(taxCode)) {
+        throw new Error("Mã số thuế phải gồm 10 hoặc 13 chữ số.")
+      }
+
+      if (!initial) {
+        return createSupplier({
+          code,
+          name,
+          phone: phone || undefined,
+          email: email || undefined,
+          address: v.address.trim() || undefined,
+          taxCode: taxCode || undefined,
+          note: v.note.trim() || undefined
+        })
+      }
       // Send only what the user changed so untouched fields are never wiped.
+      const normalized = {
+        name,
+        phone,
+        email,
+        address: v.address.trim(),
+        taxCode,
+        note: v.note.trim()
+      }
       const changed = Object.fromEntries(
         (["name", "phone", "email", "address", "taxCode", "note"] as const)
-          .filter((k) => v[k] !== initialValues[k])
-          .map((k) => [k, v[k]])
+          .filter((k) => normalized[k] !== (initialValues[k]?.trim() ?? ""))
+          .map((k) => [k, normalized[k]])
       )
       if (Object.keys(changed).length === 0) return null
       return updateSupplier(initial.id, changed)
     },
     onSuccess: saved,
-    onError: (e) => setError(apiError(e))
+    onError: (e) =>
+      setError(
+        e instanceof Error && !axios.isAxiosError(e) ? e.message : apiError(e)
+      )
   })
   return (
     <Modal
@@ -807,6 +867,28 @@ function SupplierFormFields({
               className={input}
               required={k === "code" || k === "name"}
               disabled={Boolean(initial && k === "code")}
+              type="text"
+              inputMode={
+                k === "phone" || k === "taxCode" ? "numeric" :
+                k === "email" ? "email" : "text"
+              }
+              maxLength={
+                k === "code" ? 30 :
+                k === "name" ? 200 :
+                k === "phone" ? 16 :
+                k === "email" ? 254 :
+                k === "address" ? 300 :
+                13
+              }
+              autoComplete={k === "email" ? "email" : k === "phone" ? "tel" : "off"}
+              placeholder={
+                k === "code" ? "Ví dụ: NCC-CAUDAT" :
+                k === "name" ? "Tên pháp nhân hoặc tên nhà cung cấp" :
+                k === "phone" ? "0901234567" :
+                k === "email" ? "supplier@example.com" :
+                k === "address" ? "Số nhà, đường, phường/xã, tỉnh/thành" :
+                k === "taxCode" ? "10 hoặc 13 chữ số" : undefined
+              }
               value={v[k]}
               onChange={(e) => setV((old) => ({ ...old, [k]: e.target.value }))}
             />
@@ -816,6 +898,7 @@ function SupplierFormFields({
           Ghi chú
           <textarea
             className="mt-1 min-h-20 w-full rounded-lg border p-3 text-sm"
+            maxLength={1000}
             value={v.note}
             onChange={(e) => setV((old) => ({ ...old, note: e.target.value }))}
           />
@@ -836,22 +919,51 @@ type PoDraftLine = {
   cost: string
 }
 
-function PurchaseForm({
+export function PurchaseForm({
   suppliers,
+  branches,
   warehouses,
   variants,
   close,
   saved
 }: {
   suppliers: Supplier[]
+  branches: Branch[]
   warehouses: Warehouse[]
   variants: CatalogVariant[]
   close: () => void
   saved: () => Promise<void>
 }) {
   const [supplierId, setSupplierId] = useState("")
-  const [warehouseId, setWarehouseId] = useState(
-    warehouses.find((x) => x.isDefault)?.id ?? warehouses[0]?.id ?? ""
+  const activeBranches = useMemo(
+    () => branches.filter((branch) => branch.status === "active"),
+    [branches]
+  )
+  const unassignedWarehouses = useMemo(
+    () =>
+      warehouses.filter(
+        (warehouse) =>
+          warehouse.status === "ACTIVE" &&
+          warehouse.branchId === null &&
+          (warehouse.kind === "CENTRAL" || warehouse.kind === "QUARANTINE")
+      ),
+    [warehouses]
+  )
+  const [branchId, setBranchId] = useState(
+    activeBranches[0]?.id ?? ""
+  )
+  const [warehouseId, setWarehouseId] = useState("")
+  const branchWarehouses = useMemo(
+    () => {
+      if (branchId === UNASSIGNED_WAREHOUSE_SCOPE) return unassignedWarehouses
+      return warehouses.filter(
+        (warehouse) =>
+          warehouse.status === "ACTIVE" &&
+          warehouse.kind === "BRANCH" &&
+          warehouse.branchId === branchId
+      )
+    },
+    [branchId, unassignedWarehouses, warehouses]
   )
   const [expectedDate, setExpectedDate] = useState("")
   const [note, setNote] = useState("")
@@ -859,6 +971,31 @@ function PurchaseForm({
     { id: "po-line-1", skuId: "", qty: "10", cost: "" }
   ])
   const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (
+      branchId === UNASSIGNED_WAREHOUSE_SCOPE &&
+      unassignedWarehouses.length > 0
+    ) {
+      return
+    }
+    if (!activeBranches.some((branch) => branch.id === branchId)) {
+      setBranchId(
+        activeBranches[0]?.id ??
+          (unassignedWarehouses.length > 0 ? UNASSIGNED_WAREHOUSE_SCOPE : "")
+      )
+    }
+  }, [activeBranches, branchId, unassignedWarehouses])
+
+  useEffect(() => {
+    setWarehouseId((current) =>
+      branchWarehouses.some((warehouse) => warehouse.id === current)
+        ? current
+        : branchWarehouses.find((warehouse) => warehouse.isDefault)?.id ??
+          branchWarehouses[0]?.id ??
+          ""
+    )
+  }, [branchWarehouses])
 
   const addLine = () => {
     setLines((prev) => [
@@ -972,21 +1109,47 @@ function PurchaseForm({
           </select>
         </Field>
 
+        <Field label="Chi nhánh *">
+          <select
+            className={input}
+            required
+            value={branchId}
+            onChange={(e) => setBranchId(e.target.value)}
+          >
+            <option value="">Chọn chi nhánh</option>
+            {activeBranches.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.name} ({branch.code})
+              </option>
+            ))}
+            {unassignedWarehouses.length > 0 && (
+              <option value={UNASSIGNED_WAREHOUSE_SCOPE}>
+                Kho trung tâm / cách ly
+              </option>
+            )}
+          </select>
+        </Field>
+
         <Field label="Kho nhận *">
           <select
             className={input}
             required
+            disabled={!branchId || branchWarehouses.length === 0}
             value={warehouseId}
             onChange={(e) => setWarehouseId(e.target.value)}
           >
-            <option value="">Chọn kho</option>
-            {warehouses
-              .filter((x) => x.status === "ACTIVE")
-              .map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name} ({x.code})
-                </option>
-              ))}
+            <option value="">
+              {!branchId
+                ? "Chọn chi nhánh trước"
+                : branchWarehouses.length
+                  ? "Chọn kho"
+                  : "Chi nhánh chưa có kho hoạt động"}
+            </option>
+            {branchWarehouses.map((warehouse) => (
+              <option key={warehouse.id} value={warehouse.id}>
+                {warehouse.name} ({warehouse.code})
+              </option>
+            ))}
           </select>
         </Field>
 

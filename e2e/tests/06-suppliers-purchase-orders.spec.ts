@@ -159,6 +159,9 @@ async function createRobustaPo(page: Page): Promise<string> {
   await form.getByRole("combobox", { name: /^Nhà cung cấp/ }).selectOption({
     label: `${suppliers.caudat.name} (${suppliers.caudat.code})`,
   })
+  await form.getByRole("combobox", { name: /^Chi nhánh/ }).selectOption({
+    label: `${branches.main.name} (${branches.main.code})`,
+  })
   await form.getByRole("combobox", { name: /^Kho nhận/ }).selectOption({
     label: `${branches.main.name} (${branches.main.code})`,
   })
