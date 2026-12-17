@@ -52,11 +52,11 @@ export const CHANNEL_PROVIDERS: ChannelProviderInfo[] = [
     code: "WOO",
     badgeClassName: "bg-purple-50 text-purple-700",
     summary:
-      "Chỉ nhận đơn hàng từ website qua webhook; kết nối bằng khóa REST API.",
+      "Nhận đơn hàng từ website qua webhook, đẩy tồn kho và nối SKU với sản phẩm; kết nối bằng khóa REST API.",
     supportsOAuth: false,
     supportsTokenRefresh: false,
-    supportsInventorySync: false,
-    supportsProductSync: false,
+    supportsInventorySync: true,
+    supportsProductSync: true,
     autoWebhook: true
   }
 ]
