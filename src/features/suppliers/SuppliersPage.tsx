@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react"
 import axios from "axios"
 import {
   Check,
+  ClipboardList,
   Download,
+  Clock3,
   PackageCheck,
   PackagePlus,
   Pencil,
@@ -11,6 +13,7 @@ import {
   Sparkles,
   Trash2,
   Truck,
+  WalletCards,
   X
 } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -31,12 +34,12 @@ import {
   getPurchaseOrderSummary,
   getSupplier,
   listPurchaseOrderDirectory,
-  listPurchaseOrders,
   listSupplierDirectory,
   listSuppliers,
   receivePurchaseOrder,
   updateSupplier,
   type PurchaseOrder,
+  type PurchaseOrderDirectoryItem,
   type PurchaseOrderSummary,
   type Supplier
 } from "@/api/inventory/procurement"
@@ -144,6 +147,38 @@ const DEMO_PURCHASE_SUMMARY: PurchaseOrderSummary = {
   dueThisWeekCount: 1,
   payableAmount: 100700000
 }
+type PurchaseOrderListItem = PurchaseOrderDirectoryItem & {
+  locationLabel?: string
+}
+const DEMO_PURCHASE_ROWS: PurchaseOrderListItem[] = DEMO_PURCHASE_ORDERS.map(
+  (po) => {
+    const supplier = DEMO_SUPPLIERS.find((item) => item.id === po.supplierId)
+    return {
+      id: po.id,
+      code: po.code,
+      createdAt: po.createdAt,
+      supplier: { id: po.supplierId, name: supplier?.name ?? po.supplierId },
+      branchId: null,
+      quantityOrdered: po.items.reduce(
+        (sum, item) => sum + Number(item.orderedQty),
+        0
+      ),
+      quantityReceived: po.items.reduce(
+        (sum, item) => sum + Number(item.receivedQty),
+        0
+      ),
+      totalAmount: po.totalAmount,
+      remainingAmount: po.items.reduce(
+        (sum, item) => sum + Number(item.remainingQty) * item.unitCost,
+        0
+      ),
+      status: po.status.toLowerCase() as PurchaseOrderDirectoryItem["status"],
+      expectedDate: po.expectedDate,
+      locationLabel:
+        po.warehouseId === "wh-q1" ? "Kho Quận 1" : "Kho Tân Bình"
+    }
+  }
+)
 const UNASSIGNED_WAREHOUSE_SCOPE = "unassigned-warehouses"
 const input =
   "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none transition focus:border-[#16866f] focus:ring-4 focus:ring-[#16866f]/10"
@@ -153,6 +188,7 @@ const date = (v?: string | null) =>
 
 const labels: Record<string, string> = {
   DRAFT: "Nháp",
+  PENDING_APPROVAL: "Chờ duyệt",
   APPROVED: "Đã duyệt",
   PARTIALLY_RECEIVED: "Nhận một phần",
   RECEIVED: "Đã nhận đủ",
@@ -163,6 +199,7 @@ const labels: Record<string, string> = {
 
 const statusBadgeClass: Record<string, string> = {
   DRAFT: "bg-slate-100 text-slate-600",
+  PENDING_APPROVAL: "bg-violet-50 text-violet-700",
   APPROVED: "bg-sky-50 text-sky-700",
   PARTIALLY_RECEIVED: "bg-amber-50 text-amber-700",
   RECEIVED: "bg-emerald-50 text-emerald-700",
@@ -177,11 +214,12 @@ export function SuppliersPage() {
   const [tab, setTab] = useState<"purchases" | "suppliers">("purchases")
   const [search, setSearch] = useState("")
   const [poStatusFilter, setPoStatusFilter] = useState("ALL")
+  const [purchasePage, setPurchasePage] = useState(1)
   const [supplierForm, setSupplierForm] = useState<"new" | Supplier | null>(
     null
   )
   const [purchaseForm, setPurchaseForm] = useState(false)
-  const [receivingPo, setReceivingPo] = useState<PurchaseOrder | null>(null)
+  const [receivingPoId, setReceivingPoId] = useState<string | null>(null)
   const [detail, setDetail] = useState<{
     type: "supplier" | "purchase"
     id: string
@@ -199,15 +237,25 @@ export function SuppliersPage() {
       listSupplierDirectory(tab === "suppliers" && search ? search : undefined),
     enabled: !demo
   })
-  const purchases = useQuery({
-    queryKey: ["purchase-orders"],
-    queryFn: () => listPurchaseOrders(),
-    enabled: !demo
-  })
   const purchaseDirectory = useQuery({
-    queryKey: ["purchase-order-directory"],
-    queryFn: () => listPurchaseOrderDirectory(),
-    enabled: !demo
+    queryKey: [
+      "purchase-order-directory",
+      purchasePage,
+      poStatusFilter,
+      tab === "purchases" ? search : ""
+    ],
+    queryFn: () =>
+      listPurchaseOrderDirectory({
+        page: purchasePage,
+        limit: 10,
+        ...(tab === "purchases" && search.trim()
+          ? { q: search.trim() }
+          : {}),
+        ...(poStatusFilter !== "ALL"
+          ? { status: poStatusFilter.toLowerCase() }
+          : {})
+      }),
+    enabled: !demo && tab === "purchases"
   })
   const purchaseSummary = useQuery({
     queryKey: ["purchase-order-summary"],
@@ -237,8 +285,17 @@ export function SuppliersPage() {
   const poDetail = useQuery({
     queryKey: ["purchase-detail", detail?.id],
     queryFn: () => getPurchaseOrder(detail!.id),
-    enabled: detail?.type === "purchase"
+    enabled: detail?.type === "purchase" && !demo,
+    retry: false
   })
+  const receivingPoQuery = useQuery({
+    queryKey: ["purchase-receive", receivingPoId],
+    queryFn: () => getPurchaseOrder(receivingPoId!),
+    enabled: Boolean(receivingPoId) && !demo
+  })
+  const receivingPurchaseOrder = demo
+    ? DEMO_PURCHASE_ORDERS.find((po) => po.id === receivingPoId)
+    : receivingPoQuery.data
 
   const refresh = () =>
     Promise.all([
@@ -253,21 +310,7 @@ export function SuppliersPage() {
     ])
 
   const action = useMutation({
-    mutationFn: async ({
-      kind,
-      row
-    }: {
-      kind: string
-      row: Supplier | PurchaseOrder
-    }) => {
-      if ("supplierId" in row) {
-        if (kind === "approve") return approvePurchaseOrder(row.id)
-        if (kind === "receive") return receivePurchaseOrder(row.id)
-        return cancelPurchaseOrder(
-          row.id,
-          window.prompt("Lý do hủy đơn mua:") ?? undefined
-        )
-      }
+    mutationFn: async ({ kind, row }: { kind: string; row: Supplier }) => {
       if (kind === "delete") return deleteSupplier(row.id)
       return updateSupplier(row.id, {
         status: row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"
@@ -282,35 +325,52 @@ export function SuppliersPage() {
         e instanceof Error && !axios.isAxiosError(e) ? e.message : apiError(e)
       )
   })
+  const purchaseAction = useMutation({
+    mutationFn: ({ kind, id }: { kind: "approve" | "cancel"; id: string }) =>
+      kind === "approve"
+        ? approvePurchaseOrder(id)
+        : cancelPurchaseOrder(
+            id,
+            window.prompt("Lý do hủy đơn mua:") ?? undefined
+          ),
+    onSuccess: async () => {
+      setError("")
+      await refresh()
+    },
+    onError: (e) =>
+      setError(
+        e instanceof Error && !axios.isAxiosError(e) ? e.message : apiError(e)
+      )
+  })
 
   const supplierList = useMemo(
     () => (demo ? DEMO_SUPPLIERS : suppliers.data ?? []),
     [demo, suppliers.data]
   )
-  const purchaseList = useMemo(
-    () => (demo ? DEMO_PURCHASE_ORDERS : purchases.data ?? []),
-    [demo, purchases.data]
+  const purchaseList = useMemo<PurchaseOrderListItem[]>(
+    () => (demo ? DEMO_PURCHASE_ROWS : purchaseDirectory.data?.data ?? []),
+    [demo, purchaseDirectory.data]
   )
+  const selectedPurchaseOrder =
+    detail?.type !== "purchase"
+      ? undefined
+      : demo
+        ? DEMO_PURCHASE_ORDERS.find((po) => po.id === detail.id)
+        : poDetail.data
   const summaryData = demo ? DEMO_PURCHASE_SUMMARY : purchaseSummary.data
 
   const pos = useMemo(() => {
     const raw = purchaseList
-    const supplierMap = new Map(
-      supplierList.map((s) => [s.id, s.name])
-    )
+    if (!demo) return raw
+    const query = search.trim().toLowerCase()
     return raw.filter((po) => {
       const matchesStatus =
-        poStatusFilter === "ALL" || po.status === poStatusFilter
-      const supplierName = supplierMap.get(po.supplierId) ?? ""
+        poStatusFilter === "ALL" || po.status.toUpperCase() === poStatusFilter
       const matchesSearch =
-        !search ||
-        tab !== "purchases" ||
-        `${po.code} ${supplierName}`
-          .toLowerCase()
-          .includes(search.toLowerCase())
+        !query || `${po.code} ${po.supplier.name}`.toLowerCase().includes(query)
       return matchesStatus && matchesSearch
     })
-  }, [purchaseList, poStatusFilter, search, supplierList, tab])
+  }, [demo, purchaseList, poStatusFilter, search])
 
   const exportOrders = async () => {
     try {
@@ -325,7 +385,7 @@ export function SuppliersPage() {
 
   // a call still in flight has no value yet: placeholders, never a "0" or "Chưa có dữ liệu"
   const suppliersLoading = !demo && (suppliers.isLoading || supplierDirectory.isLoading)
-  const purchasesLoading = !demo && (purchases.isLoading || purchaseDirectory.isLoading)
+  const purchasesLoading = !demo && purchaseDirectory.isLoading
   const summaryLoading = !demo && purchaseSummary.isLoading
 
   return (
@@ -364,6 +424,8 @@ export function SuppliersPage() {
         <Card
           loading={suppliersLoading}
           label="Nhà cung cấp"
+          icon={<Truck size={18} />}
+          accent="bg-teal-50 text-teal-700 ring-teal-100"
           value={
             supplierDirectory.data?.pagination.totalRecords ??
             supplierList.length
@@ -372,25 +434,29 @@ export function SuppliersPage() {
         <Card
           loading={summaryLoading}
           label="Đơn đang mở"
-          value={
-            summaryData?.openCount ??
-            purchaseDirectory.data?.pagination.totalRecords ??
-            0
-          }
+          icon={<ClipboardList size={18} />}
+          accent="bg-indigo-50 text-indigo-700 ring-indigo-100"
+          value={summaryData?.openCount ?? (purchaseSummary.isError ? "—" : 0)}
         />
         <Card
           loading={summaryLoading}
           label="Chờ giao"
+          icon={<Clock3 size={18} />}
+          accent="bg-amber-50 text-amber-700 ring-amber-100"
           value={summaryData?.awaitingDeliveryCount ?? 0}
         />
         <Card
           loading={summaryLoading}
           label="Nhận một phần"
+          icon={<PackageCheck size={18} />}
+          accent="bg-sky-50 text-sky-700 ring-sky-100"
           value={summaryData?.partiallyReceivedCount ?? 0}
         />
         <Card
           loading={summaryLoading}
           label="Giá trị phải trả"
+          icon={<WalletCards size={18} />}
+          accent="bg-violet-50 text-violet-700 ring-violet-100"
           value={money(summaryData?.payableAmount ?? 0)}
         />
       </div>
@@ -406,13 +472,19 @@ export function SuppliersPage() {
           <div className="flex gap-1">
             <Tab
               active={tab === "purchases"}
-              onClick={() => setTab("purchases")}
+              onClick={() => {
+                setTab("purchases")
+                setPurchasePage(1)
+              }}
             >
               <PackagePlus size={15} /> Đơn mua hàng
             </Tab>
             <Tab
               active={tab === "suppliers"}
-              onClick={() => setTab("suppliers")}
+              onClick={() => {
+                setTab("suppliers")
+                setPurchasePage(1)
+              }}
             >
               <Truck size={15} /> Nhà cung cấp
             </Tab>
@@ -422,7 +494,10 @@ export function SuppliersPage() {
             {tab === "purchases" && (
               <select
                 value={poStatusFilter}
-                onChange={(e) => setPoStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setPoStatusFilter(e.target.value)
+                  setPurchasePage(1)
+                }}
                 className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 outline-none"
               >
                 <option value="ALL">Tất cả trạng thái</option>
@@ -437,7 +512,10 @@ export function SuppliersPage() {
               <Search size={14} />
               <input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setPurchasePage(1)
+                }}
                 placeholder={
                   tab === "suppliers"
                     ? "Tên hoặc mã NCC..."
@@ -467,16 +545,63 @@ export function SuppliersPage() {
             act={(kind, row) => action.mutate({ kind, row })}
           />
         ) : (
-          <PurchaseRows
-            loading={purchasesLoading}
-            rows={pos}
-            suppliers={supplierList}
-            warehouses={warehouses.data ?? []}
-            pending={action.isPending}
-            detail={(x) => setDetail({ type: "purchase", id: x.id })}
-            onOpenReceive={(x) => setReceivingPo(x)}
-            act={(kind, row) => action.mutate({ kind, row })}
-          />
+          <>
+            {purchaseDirectory.isError && (
+              <p role="alert" className="m-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
+                {apiError(purchaseDirectory.error)}
+              </p>
+            )}
+            <PurchaseRows
+              loading={purchasesLoading}
+              rows={pos}
+              branches={branches.data?.data ?? []}
+              pending={purchaseAction.isPending}
+              detail={(x) => setDetail({ type: "purchase", id: x.id })}
+              onOpenReceive={(x) => setReceivingPoId(x.id)}
+              onApprove={(id) => purchaseAction.mutate({ kind: "approve", id })}
+              onCancel={(id) => purchaseAction.mutate({ kind: "cancel", id })}
+            />
+            {!demo &&
+              purchaseDirectory.data &&
+              purchaseDirectory.data.pagination.totalPages > 1 && (
+                <nav
+                  aria-label="Phân trang đơn mua hàng"
+                  className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-600"
+                >
+                  <span>
+                    Trang{" "}
+                    <b className="text-[#163d36]">
+                      {purchaseDirectory.data.pagination.currentPage}
+                    </b>{" "}
+                    / {purchaseDirectory.data.pagination.totalPages} · 10 đơn mỗi trang ·{" "}
+                    {purchaseDirectory.data.pagination.totalRecords} đơn
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={purchasePage <= 1 || purchaseDirectory.isFetching}
+                      onClick={() => setPurchasePage((page) => page - 1)}
+                    >
+                      Trang trước
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        purchasePage >= purchaseDirectory.data.pagination.totalPages ||
+                        purchaseDirectory.isFetching
+                      }
+                      onClick={() => setPurchasePage((page) => page + 1)}
+                    >
+                      Trang sau
+                    </Button>
+                  </div>
+                </nav>
+              )}
+          </>
         )}
       </section>
 
@@ -505,16 +630,30 @@ export function SuppliersPage() {
         />
       )}
 
-      {receivingPo && (
+      {receivingPoId && receivingPurchaseOrder && (
         <ReceivePurchaseModal
-          po={receivingPo}
+          po={receivingPurchaseOrder}
           variants={variants.data ?? []}
-          close={() => setReceivingPo(null)}
+          close={() => setReceivingPoId(null)}
           saved={async () => {
-            setReceivingPo(null)
+            setReceivingPoId(null)
             await refresh()
           }}
         />
+      )}
+      {receivingPoId && !demo && !receivingPoQuery.data && (
+        <Modal
+          title="Đang tải đơn mua"
+          close={() => setReceivingPoId(null)}
+        >
+          {receivingPoQuery.isError ? (
+            <p role="alert" className="text-sm text-red-600">
+              {apiError(receivingPoQuery.error)}
+            </p>
+          ) : (
+            <p className="text-sm text-slate-500">Đang tải thông tin đơn mua...</p>
+          )}
+        </Modal>
       )}
 
       {detail && (
@@ -522,7 +661,46 @@ export function SuppliersPage() {
           supplier={
             detail.type === "supplier" ? supplierDetail.data : undefined
           }
-          po={detail.type === "purchase" ? poDetail.data : undefined}
+          supplierLoading={
+            detail.type === "supplier" && supplierDetail.isLoading
+          }
+          supplierError={
+            detail.type === "supplier" && supplierDetail.isError
+              ? apiError(supplierDetail.error)
+              : undefined
+          }
+          po={selectedPurchaseOrder}
+          poLoading={detail.type === "purchase" && !demo && poDetail.isLoading}
+          poError={
+            detail.type === "purchase"
+              ? demo
+                ? selectedPurchaseOrder
+                  ? undefined
+                  : "Không tìm thấy đơn mua mẫu."
+                : poDetail.isError
+                  ? apiError(poDetail.error)
+                  : undefined
+              : undefined
+          }
+          poSupplierName={
+            selectedPurchaseOrder
+              ? supplierList.find(
+                  (supplier) => supplier.id === selectedPurchaseOrder.supplierId
+                )?.name
+              : undefined
+          }
+          poWarehouseName={
+            selectedPurchaseOrder
+              ? demo
+                ? selectedPurchaseOrder.warehouseId === "wh-q1"
+                  ? "Kho Quận 1"
+                  : "Kho Tân Bình"
+                : warehouses.data?.find(
+                    (warehouse) =>
+                      warehouse.id === selectedPurchaseOrder.warehouseId
+                  )?.name ?? selectedPurchaseOrder.warehouseId
+              : undefined
+          }
           variants={variants.data ?? []}
           close={() => setDetail(null)}
         />
@@ -622,34 +800,34 @@ function SupplierRows({
 function PurchaseRows({
   loading = false,
   rows,
-  suppliers,
-  warehouses,
+  branches,
   pending,
   detail,
   onOpenReceive,
-  act
+  onApprove,
+  onCancel
 }: {
   loading?: boolean
-  rows: PurchaseOrder[]
-  suppliers: Supplier[]
-  warehouses: Warehouse[]
+  rows: PurchaseOrderListItem[]
+  branches: Branch[]
   pending: boolean
-  detail: (x: PurchaseOrder) => void
-  onOpenReceive: (x: PurchaseOrder) => void
-  act: (k: string, x: PurchaseOrder) => void
+  detail: (x: PurchaseOrderListItem) => void
+  onOpenReceive: (x: PurchaseOrderListItem) => void
+  onApprove: (id: string) => void
+  onCancel: (id: string) => void
 }) {
-  const sn = new Map(suppliers.map((x) => [x.id, x.name]))
-  const wn = new Map(warehouses.map((x) => [x.id, x.name]))
+  const branchNames = new Map(branches.map((x) => [x.id, x.name]))
   return (
     <Table empty={!rows.length} loading={loading}>
-      <table className="w-full min-w-[1050px] text-left text-sm">
+      <table className="w-full min-w-[1100px] text-left text-sm">
         <thead>
           <tr>
             <th>Mã đơn</th>
             <th>Nhà cung cấp</th>
-            <th>Kho nhận</th>
+            <th>Chi nhánh nhận</th>
             <th>Dự kiến</th>
             <th>Giá trị</th>
+            <th>Tiến độ nhận</th>
             <th>Trạng thái</th>
             <th></th>
           </tr>
@@ -660,42 +838,54 @@ function PurchaseRows({
               <td>
                 <button
                   onClick={() => detail(x)}
-                  className="font-mono font-semibold text-[#16866f] hover:underline"
+                  className="whitespace-nowrap font-mono font-semibold text-[#16866f] hover:underline"
                 >
                   {x.code}
                 </button>
-                <small>{x.items.length} dòng hàng</small>
+                <small>Tạo ngày {date(x.createdAt)}</small>
               </td>
               <td className="font-medium text-slate-700">
-                {sn.get(x.supplierId) ?? x.supplierId}
+                {x.supplier.name}
               </td>
-              <td>{wn.get(x.warehouseId) ?? x.warehouseId}</td>
+              <td>
+                {x.locationLabel ??
+                  (x.branchId
+                    ? branchNames.get(x.branchId) ?? "Chi nhánh"
+                    : "Chưa phân chi nhánh")}
+              </td>
               <td>{date(x.expectedDate)}</td>
               <td className="font-semibold text-slate-800">
                 {money(x.totalAmount)}
               </td>
               <td>
+                <span className="font-medium text-slate-700">
+                  {x.quantityReceived.toLocaleString("vi-VN")} /{" "}
+                  {x.quantityOrdered.toLocaleString("vi-VN")}
+                </span>
+              </td>
+              <td>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                    statusBadgeClass[x.status] ?? "bg-slate-100 text-slate-600"
+                  className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                    statusBadgeClass[x.status.toUpperCase()] ??
+                    "bg-slate-100 text-slate-600"
                   }`}
                 >
-                  {labels[x.status] ?? x.status}
+                  {labels[x.status.toUpperCase()] ?? x.status}
                 </span>
               </td>
               <td>
                 <div className="flex justify-end gap-1">
-                  {x.status === "DRAFT" && (
+                  {x.status === "draft" && (
                     <Button
                       size="sm"
                       disabled={pending}
-                      onClick={() => act("approve", x)}
+                      onClick={() => onApprove(x.id)}
                       className="gap-1 bg-[#16866f] text-white hover:bg-[#0f705d]"
                     >
                       <Check size={14} /> Duyệt
                     </Button>
                   )}
-                  {["APPROVED", "PARTIALLY_RECEIVED"].includes(x.status) && (
+                  {["approved", "partially_received"].includes(x.status) && (
                     <Button
                       size="sm"
                       disabled={pending}
@@ -705,12 +895,12 @@ function PurchaseRows({
                       <PackageCheck size={14} /> Nhận hàng
                     </Button>
                   )}
-                  {["DRAFT", "APPROVED"].includes(x.status) && (
+                  {["draft", "approved"].includes(x.status) && (
                     <Button
                       size="sm"
                       variant="ghost"
                       disabled={pending}
-                      onClick={() => act("cancel", x)}
+                      onClick={() => onCancel(x.id)}
                     >
                       Hủy
                     </Button>
@@ -1595,12 +1785,24 @@ function ReceivePurchaseModal({
 
 function Detail({
   supplier,
+  supplierLoading = false,
+  supplierError,
   po,
+  poLoading = false,
+  poError,
+  poSupplierName,
+  poWarehouseName,
   variants,
   close
 }: {
   supplier?: Supplier
+  supplierLoading?: boolean
+  supplierError?: string
   po?: PurchaseOrder
+  poLoading?: boolean
+  poError?: string
+  poSupplierName?: string
+  poWarehouseName?: string
   variants: CatalogVariant[]
   close: () => void
 }) {
@@ -1613,7 +1815,21 @@ function Detail({
       close={close}
     >
       {!supplier && !po ? (
-        <p className="p-8 text-center text-sm">Đang tải...</p>
+        poError || supplierError ? (
+          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+            {poError ?? supplierError}
+          </p>
+        ) : poLoading || supplierLoading ? (
+          <p role="status" className="p-8 text-center text-sm">
+            {poLoading
+              ? "Đang tải chi tiết đơn mua..."
+              : "Đang tải thông tin nhà cung cấp..."}
+          </p>
+        ) : (
+          <p role="alert" className="p-8 text-center text-sm text-slate-500">
+            Không có dữ liệu đơn mua.
+          </p>
+        )
       ) : supplier ? (
         <div className="grid gap-3 text-sm sm:grid-cols-2">
           <p>
@@ -1645,10 +1861,22 @@ function Detail({
               <b>Trạng thái:</b> {labels[po!.status]}
             </p>
             <p>
+              <b>Nhà cung cấp:</b> {poSupplierName ?? po!.supplierId}
+            </p>
+            <p>
+              <b>Kho nhận:</b> {poWarehouseName ?? po!.warehouseId}
+            </p>
+            <p>
               <b>Tổng tiền:</b> {money(po!.totalAmount)}
             </p>
             <p>
               <b>Ngày tạo:</b> {date(po!.createdAt)}
+            </p>
+            <p>
+              <b>Ngày dự kiến nhận:</b> {date(po!.expectedDate)}
+            </p>
+            <p className="sm:col-span-2">
+              <b>Ghi chú:</b> {po!.note || "—"}
             </p>
           </div>
           <Table empty={!po!.items.length}>
@@ -1659,7 +1887,9 @@ function Detail({
                   <th>Đặt</th>
                   <th>Đã nhận</th>
                   <th>Còn lại</th>
+                  <th>Đơn vị</th>
                   <th>Đơn giá</th>
+                  <th>Thành tiền</th>
                 </tr>
               </thead>
               <tbody>
@@ -1669,7 +1899,11 @@ function Detail({
                     <td>{x.orderedQty}</td>
                     <td>{x.receivedQty}</td>
                     <td>{x.remainingQty}</td>
-                    <td>{money(x.unitCost)}</td>
+                    <td className="whitespace-nowrap">{x.unitName || "—"}</td>
+                    <td className="whitespace-nowrap">{money(x.unitCost)}</td>
+                    <td className="whitespace-nowrap">
+                      {money(Math.round(Number(x.orderedQty) * x.unitCost))}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1684,22 +1918,38 @@ function Detail({
 function Card({
   label,
   value,
+  icon,
+  accent,
   loading = false
 }: {
   label: string
   value: string | number
+  icon: React.ReactNode
+  accent: string
   loading?: boolean
 }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_3px_15px_rgba(20,50,45,0.03)]">
-      <p className="text-xs text-slate-500">{label}</p>
-      {loading ? (
-        <div role="status" aria-label="Đang tải" className="mt-2">
-          <Skeleton className="h-7 w-20" />
+    <section className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_18px_rgba(20,50,45,0.04)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_8px_24px_rgba(20,50,45,0.09)]">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-slate-500">{label}</p>
+          {loading ? (
+            <div role="status" aria-label="Đang tải" className="mt-3">
+              <Skeleton className="h-7 w-24" />
+            </div>
+          ) : (
+            <p className="mt-2 truncate text-2xl font-bold tracking-tight text-[#163d36]">
+              {value}
+            </p>
+          )}
         </div>
-      ) : (
-        <p className="mt-1 text-2xl font-semibold text-[#163d36]">{value}</p>
-      )}
+        <span
+          aria-hidden="true"
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ${accent}`}
+        >
+          {icon}
+        </span>
+      </div>
     </section>
   )
 }

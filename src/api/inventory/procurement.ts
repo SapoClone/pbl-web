@@ -19,7 +19,7 @@ export const updateSupplier = async (id: string, input: Partial<Pick<Supplier, "
 export const deleteSupplier = async (id: string) => gatewayClient.delete(`${INVENTORY}/suppliers/${id}`)
 
 export const listPurchaseOrders = async (supplierId?: string, status?: string) => (await gatewayClient.get<PurchaseOrder[]>(`${INVENTORY}/purchase-orders`, { params: { ...(supplierId ? { supplierId } : {}), ...(status ? { status } : {}) } })).data
-export const listPurchaseOrderDirectory = async (params: { q?: string; status?: string; supplierId?: string; branchId?: string } = {}) => (await gatewayClient.get<Page<PurchaseOrderDirectoryItem>>(`${INVENTORY}/purchase-orders/directory`, { params: { page: 1, limit: 100, ...params } })).data
+export const listPurchaseOrderDirectory = async (params: { page?: number; limit?: number; q?: string; status?: string; supplierId?: string; branchId?: string } = {}) => (await gatewayClient.get<Page<PurchaseOrderDirectoryItem>>(`${INVENTORY}/purchase-orders/directory`, { params: { page: 1, limit: 10, ...params } })).data
 export const getPurchaseOrderSummary = async (branchId?: string) => (await gatewayClient.get<PurchaseOrderSummary>(`${INVENTORY}/purchase-orders/summary`, { params: branchId ? { branchId } : undefined })).data
 export const exportPurchaseOrders = async (params: { q?: string; status?: string; supplierId?: string; branchId?: string } = {}) => (await gatewayClient.get<Blob>(`${INVENTORY}/purchase-orders/export`, { params, responseType: "blob" })).data
 export const getPurchaseOrder = async (id: string) => (await gatewayClient.get<PurchaseOrder>(`${INVENTORY}/purchase-orders/${id}`)).data
