@@ -57,7 +57,72 @@ export type OrderApi = {
   exceptionCode?: string | null
   shippingFee?: number
   discountAmount?: number
+  subtotal?: number
+  paidAmount?: number
+  dueAmount?: number
+  changeAmount?: number
+  payments?: OrderPaymentApi[]
   note?: string | null
+}
+
+export type OrderPaymentApi = {
+  id: string
+  method: string
+  amount: number
+  status: string
+  paidAt: string
+}
+
+export type OrderHistoryApi = {
+  data: Array<{
+    at: string
+    statusType: "order" | "fulfillment" | "payment"
+    from: string | null
+    to: string
+    actor: string | null
+    note: string | null
+  }>
+}
+
+export type OrderPrintDataApi = {
+  type: "receipt" | "packing_slip"
+  paper: "80mm" | "58mm"
+  store: { name: string | null; address: string | null }
+  branch: { id: string; name: string | null }
+  code: string
+  printedAt: string
+  time: string
+  cashier: { id: string; name: string | null }
+  customer: { id?: string | null; name?: string | null } | null
+  shipping: OrderShippingInfo | null
+  note: string | null
+  lines: Array<{
+    skuCode: string
+    name: string
+    variantName: string | null
+    quantity: number
+    unitPrice?: number
+    discountAmount?: number
+    lineTotal?: number
+  }>
+  totals?: {
+    subtotal: number
+    discountAmount: number
+    shippingFee: number
+    taxAmount: number
+    totalAmount: number
+    paidAmount: number
+    dueAmount: number
+    changeAmount: number
+  }
+  payments?: OrderPaymentApi[]
+}
+
+export type ShippingProviderApi = {
+  id: string
+  name: string
+  type: string
+  status: string
 }
 
 export type OrdersSummaryApi = {
@@ -104,8 +169,13 @@ export type ListOrdersParams = {
   branchId?: string
   customerId?: string
   q?: string
-  tab?: string
-  channel?: string[]
+  tab?: "all" | "new" | "confirmed" | "packing" | "shipping" | "completed" | "needs_action" | "processing"
+  orderStatus?: string[]
+  paymentStatus?: string[]
+  fulfillmentStatus?: string[]
+  channel?: string | string[]
+  sort?: "createdAt" | "totalAmount"
+  order?: "asc" | "desc"
 }
 
 export type CreateOrderInput = {
@@ -157,6 +227,55 @@ export const getOrder = async (orderId: string) => {
     `/sales/api/v1/orders/${orderId}`
   )
   return data
+}
+
+export const getOrderHistory = async (orderId: string) => {
+  const { data } = await gatewayClient.get<OrderHistoryApi>(
+    `/sales/api/v1/orders/${orderId}/history`,
+    { params: { view: "timeline" } }
+  )
+  return data
+}
+
+export const recordOrderPayment = async (
+  orderId: string,
+  input: {
+    method: "cash" | "transfer" | "card" | "e_wallet" | "cod" | "marketplace"
+    amount: number
+    note?: string
+  },
+  idempotencyKey = crypto.randomUUID()
+) => {
+  const { data } = await gatewayClient.post<{
+    payment: OrderPaymentApi
+    paymentStatus: string
+    paidAmount: number
+    dueAmount: number
+  }>(
+    `/sales/api/v1/orders/${orderId}/payments`,
+    input,
+    { headers: { "Idempotency-Key": idempotencyKey } }
+  )
+  return data
+}
+
+export const getOrderPrintData = async (
+  orderId: string,
+  type: "receipt" | "packing_slip",
+  paper: "80mm" | "58mm" = "80mm"
+) => {
+  const { data } = await gatewayClient.get<OrderPrintDataApi>(
+    `/sales/api/v1/orders/${orderId}/print`,
+    { params: { type, paper } }
+  )
+  return data
+}
+
+export const listShippingProviders = async () => {
+  const { data } = await gatewayClient.get<{ data: ShippingProviderApi[] }>(
+    "/sales/api/v1/shipping-providers"
+  )
+  return data.data
 }
 
 export const createOrder = async (input: CreateOrderInput) => {

@@ -37,6 +37,21 @@ export const listBranches = async () => {
   return data
 }
 
+export const getBranch = async (branchId: string) => {
+  const { data } = await axiosClient.get<Branch>(`/branches/${branchId}`)
+  return data
+}
+
+export const getBranchSettings = async (branchId: string) => {
+  const { data } = await axiosClient.get<Record<string, unknown>>(`/branches/${branchId}/settings`)
+  return data
+}
+
+export const updateBranchSettings = async (branchId: string, input: Record<string, unknown>) => {
+  const { data } = await axiosClient.patch<Record<string, unknown>>(`/branches/${branchId}/settings`, input)
+  return data
+}
+
 export const createBranch = async (input: CreateBranchInput) => {
   const { data } = await axiosClient.post<Branch>("/branches", input)
   return data

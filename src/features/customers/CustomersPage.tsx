@@ -48,6 +48,7 @@ import { queryClient } from "@/api/tanstack-query"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { CustomerGroupsPanel } from "./CustomerGroupsPanel"
 import { CustomerLoyaltyPanel } from "./CustomerLoyaltyPanel"
+import { CustomerDataJobsPanel } from "./CustomerDataJobsPanel"
 import {
   CustomerDetailsDrawer,
   type CustomerDetailTab
@@ -978,6 +979,10 @@ export function CustomersPage({
           onSettingsChange={setLoyaltySettings}
           onRefresh={() => loadCrmBundle(true)}
         />
+      ) : null}
+
+      {activeTab === "customers" ? (
+        <CustomerDataJobsPanel onImported={() => void loadCrmBundle(true)} />
       ) : null}
 
       {/* CREATE / EDIT CUSTOMER MODAL */}

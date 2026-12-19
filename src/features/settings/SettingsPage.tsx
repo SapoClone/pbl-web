@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Building2, Check, Plus, Store, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SubscriptionPlans } from "./SubscriptionPlans"
+import { BranchSettingsModal } from "./BranchSettingsModal"
 import {
   createBranch,
   deleteBranch,
@@ -77,6 +78,7 @@ export function SettingsPage() {
   const isDemo = Boolean(useStoreAuth((state) => state.tokens?.isDemo))
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
+  const [settingsBranch, setSettingsBranch] = useState<Branch | null>(null)
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null)
   const [form, setForm] = useState(initialForm)
   const [tenantForm, setTenantForm] = useState<UpdateTenantInput>({})
@@ -462,6 +464,8 @@ export function SettingsPage() {
         )}
         {error && !showForm && <p className="border-t border-slate-100 p-4 text-sm text-red-600">{error}</p>}
       </section>
+      {!isDemo && branches.length > 0 && <section className="mt-5 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-sm font-semibold text-slate-800">Cài đặt hóa đơn và thanh toán theo chi nhánh</h2><div className="mt-3 flex flex-wrap gap-2">{branches.map((branch) => <Button key={branch.id} variant="outline" size="sm" onClick={() => setSettingsBranch(branch)}>{branch.name}</Button>)}</div></section>}
+      {settingsBranch && <BranchSettingsModal branch={settingsBranch} onClose={() => setSettingsBranch(null)} />}
     </main>
   )
 }

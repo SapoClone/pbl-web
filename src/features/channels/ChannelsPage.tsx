@@ -91,6 +91,7 @@ import {
   SyncJobsPanel
 } from "./ChannelPanels"
 import { WooCommerceConnectModal } from "./WooCommerceConnectModal"
+import { SalesReferencesPanel } from "./SalesReferencesPanel"
 import {
   buildDemoHealth,
   buildDemoReconciliationDetail,
@@ -111,6 +112,7 @@ export type ChannelsTab =
   | "sync-jobs"
   | "conflicts"
   | "reconciliation"
+  | "references"
 
 // Keep in sync with the "Kênh bán hàng" children in src/shared/navigation/navigation.ts
 export const CHANNEL_TABS: Array<{ id: ChannelsTab; label: string }> = [
@@ -118,7 +120,8 @@ export const CHANNEL_TABS: Array<{ id: ChannelsTab; label: string }> = [
   { id: "sku-mappings", label: "Ghép SKU" },
   { id: "sync-jobs", label: "Tác vụ đồng bộ" },
   { id: "conflicts", label: "Xung đột" },
-  { id: "reconciliation", label: "Đối soát" }
+  { id: "reconciliation", label: "Đối soát" },
+  { id: "references", label: "Kênh bán & quầy POS" }
 ]
 
 type ProviderFilter = "ALL" | MarketplaceProvider
@@ -769,12 +772,14 @@ export function ChannelsPage() {
         )
         return
       }
+      // The push runs in the background worker: a real store takes seconds per
+      // item, and a request that waits for it is cut by the gateway.
       const res = await triggerInventorySync(connectionId, {
-        executeImmediately: true
+        executeImmediately: false
       })
       await refreshAll()
       setMessage(
-        `Đã đẩy tồn kho lên sàn qua tiến trình ${res.job.code} (${res.job.status}).`
+        `Đã xếp lịch đẩy tồn kho lên sàn (${res.job.code}). Tiến trình chạy nền, xem kết quả ở tab Tác vụ đồng bộ.`
       )
     })
   }
@@ -1943,6 +1948,8 @@ export function ChannelsPage() {
           pending={actionMutation.isPending}
         />
       )}
+
+      {tab === "references" && <SalesReferencesPanel />}
 
       {/* MODALS */}
       {addChannelOpen && (
