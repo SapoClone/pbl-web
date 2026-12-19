@@ -6,7 +6,7 @@ import { Layout } from "@/components/layout"
 import { ToastViewport } from "@/components/ui/toast"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 
-const publicPaths = ["/login", "/register", "/forgot-password", "/reset-password"]
+const publicPaths = ["/login", "/admin/login", "/register", "/forgot-password"]
 const tenantOnboardingPath = "/onboarding-tenant"
 
 export const Route = rootRouteWithContext<{
@@ -19,6 +19,7 @@ export const Route = rootRouteWithContext<{
     }
     if (
       tokens?.accessToken &&
+      tokens.authScope !== "admin" &&
       !tokens.tenantId &&
       (tokens.tenants?.length ?? 0) === 0 &&
       location.pathname !== tenantOnboardingPath

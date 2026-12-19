@@ -35,18 +35,7 @@ export const navigation: NavigationItem[] = [
   {
     label: "Tồn kho",
     icon: Warehouse,
-    to: "/inventory", permission: "inventory.view",
-    children: [
-      { label: "Tổng quan tồn kho", tab: "stock" },
-      { label: "Nhập kho", tab: "receipts" },
-      { label: "Xuất kho", tab: "issues" },
-      { label: "Chuyển kho", tab: "transfers" },
-      { label: "Kiểm kho", tab: "stocktakes" },
-      { label: "Biến động kho", tab: "movements" },
-      { label: "Định mức tồn", tab: "thresholds" },
-      { label: "Đối soát", tab: "reconcile" },
-      { label: "Danh sách kho", tab: "warehouses" }
-    ]
+    to: "/inventory", permission: "inventory.view"
   },
   { label: "Đơn hàng", icon: ClipboardList, to: "/orders", permission: "orders.view" },
   { label: "Bán tại quầy", icon: Monitor, to: "/pos", permission: "pos.view" },
@@ -65,11 +54,12 @@ export const navigation: NavigationItem[] = [
     icon: Share2,
     to: "/channels", permission: "channels.view",
     children: [
-      { label: "Tổng quan & Lazada", tab: "overview" },
-      { label: "Ánh xạ SKU Lazada", tab: "sku-mappings" },
-      { label: "Tiến trình đồng bộ", tab: "sync-jobs" },
-      { label: "Xung đột đồng bộ", tab: "conflicts" },
-      { label: "Đối soát vận hành", tab: "reconciliation" }
+      { label: "Gian hàng & Kết nối", tab: "overview" },
+      { label: "Ghép SKU", tab: "sku-mappings" },
+      { label: "Tác vụ đồng bộ", tab: "sync-jobs" },
+      { label: "Xung đột", tab: "conflicts" },
+      { label: "Đối soát", tab: "reconciliation" },
+      { label: "Kênh bán & quầy POS", tab: "references" }
     ]
   },
   {

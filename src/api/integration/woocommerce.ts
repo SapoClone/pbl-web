@@ -1,6 +1,6 @@
 import axios from "axios"
 import { gatewayClient } from "@/api/axios"
-import type { ChannelConnection } from "./lazada"
+import type { ChannelConnection } from "./channels"
 
 export type ConnectWooCommerceInput = {
   siteUrl: string
@@ -80,8 +80,8 @@ export function mapWooCommerceError(error: unknown): string {
   const code = (data?.errorCode ?? data?.code ?? "").toLowerCase()
   const hint = `${raw} ${code}`
 
-  if (status === 401) {
-    return "Consumer key hoặc consumer secret không đúng. Hãy kiểm tra lại khóa REST API (quyền Read/Write) trong WooCommerce."
+  if (status === 401 || status === 403) {
+    return "Khóa REST API bị từ chối. Khóa cần quyền Read/Write (khóa chỉ Read không tạo được webhook); hãy tạo khóa mới với quyền Read/Write và kiểm tra lại key/secret."
   }
   if (status === 503) {
     if (/webhook|base.?url|public/.test(hint)) {
@@ -103,9 +103,6 @@ export function mapWooCommerceError(error: unknown): string {
   }
   if (status === 409) {
     return "Cửa hàng WooCommerce này đã được kết nối."
-  }
-  if (status === 403) {
-    return "Bạn không có quyền kết nối kênh bán hàng."
   }
   return "Không thể kết nối WooCommerce. Vui lòng thử lại sau."
 }

@@ -3,6 +3,10 @@
 @tailwind utilities;
 
 @layer components {
+  .input {
+    @apply w-full rounded-md border border-[#dfe7e5] bg-white px-3 py-2 text-sm font-normal text-[#284341] outline-none transition-colors placeholder:text-[#a3b2ae] focus:border-[#00876a] focus:ring-2 focus:ring-[#00876a]/10;
+  }
+
   .inventory-table thead {
     @apply bg-slate-50 text-[10px] uppercase tracking-[0.12em] text-slate-400;
   }

@@ -1,3 +1,4 @@
+import { memo } from "react"
 import { ArrowDownRight, ArrowUpRight } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Metric } from "@/shared/dashboard/dashboard.types"

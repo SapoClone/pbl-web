@@ -116,10 +116,11 @@ export function StockTable({ rows, loading = false, onSelectSku, onEditThreshold
             {sortDirection === "asc" ? "Tăng dần" : "Giảm dần"}
           </Button>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
-          <span>{filteredRows.length > 0 ? <>Hiển thị <b className="text-[#163d36]">{firstVisibleIndex + 1}–{firstVisibleIndex + paginatedRows.length}</b> trong {filteredRows.length} SKU</> : <>Hiển thị <b className="text-[#163d36]">0</b> / {rows.length} SKU</>}</span>
-          {filtering && <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 font-semibold text-[#16866f] hover:underline"><X size={13} /> Xóa bộ lọc</button>}
-        </div>
+        {filtering && (
+          <div className="mt-3 flex justify-end border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 font-semibold text-[#16866f] hover:underline"><X size={13} /> Xóa bộ lọc</button>
+          </div>
+        )}
       </section>
       <TableShell
         empty={filteredRows.length === 0}

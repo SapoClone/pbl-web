@@ -21,6 +21,7 @@ import {
   WifiOff
 } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useRouter } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/components/ui/toast"
 import { listActiveVariants } from "@/api/catalog/variants"
@@ -71,23 +72,24 @@ import {
   type UpdateSkuMappingInput
 } from "@/api/integration"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
+import { AddChannelModal } from "./AddChannelModal"
 import {
   BulkAutoMatchSkuModal,
   buildDemoAutoMatchPreview,
   ConnectionSyncConfigModal
 } from "./ChannelAdvancedModals"
 import {
+  ChannelOrderSyncModal,
   ConnectionHealthModal,
   LazadaConnectionModal,
-  LazadaOAuthModal,
-  LazadaOrderSyncModal
-} from "./LazadaIntegrationModals"
+  LazadaOAuthModal
+} from "./ChannelModals"
 import {
   ConflictsPanel,
   ReconciliationPanel,
   SkuMappingsPanel,
   SyncJobsPanel
-} from "./LazadaPanels"
+} from "./ChannelPanels"
 import { WooCommerceConnectModal } from "./WooCommerceConnectModal"
 import { SalesReferencesPanel } from "./SalesReferencesPanel"
 import {
@@ -101,7 +103,8 @@ import {
   DEMO_SYNC_JOBS,
   DEMO_VARIANTS,
   DEMO_WAREHOUSES
-} from "./lazada.demo"
+} from "./channels.demo"
+import { CHANNEL_PROVIDERS, getChannelProvider } from "./providers"
 
 export type ChannelsTab =
   | "overview"
@@ -111,14 +114,17 @@ export type ChannelsTab =
   | "reconciliation"
   | "references"
 
+// Keep in sync with the "Kênh bán hàng" children in src/shared/navigation/navigation.ts
 export const CHANNEL_TABS: Array<{ id: ChannelsTab; label: string }> = [
-  { id: "overview", label: "Tổng quan & Gian hàng Lazada" },
-  { id: "sku-mappings", label: "Ánh xạ SKU Lazada" },
-  { id: "sync-jobs", label: "Lịch sử đồng bộ" },
-  { id: "conflicts", label: "Xung đột đồng bộ" },
-  { id: "reconciliation", label: "Đối soát đa kênh" },
+  { id: "overview", label: "Gian hàng & Kết nối" },
+  { id: "sku-mappings", label: "Ghép SKU" },
+  { id: "sync-jobs", label: "Tác vụ đồng bộ" },
+  { id: "conflicts", label: "Xung đột" },
+  { id: "reconciliation", label: "Đối soát" },
   { id: "references", label: "Kênh bán & quầy POS" }
 ]
+
+type ProviderFilter = "ALL" | MarketplaceProvider
 
 const STATUS_BADGE: Record<
   ConnectionStatus,
@@ -167,6 +173,10 @@ export function ChannelsPage() {
   const queryClient = useQueryClient()
   const isDemo = Boolean(useStoreAuth((state) => state.tokens?.isDemo))
   const [tab, setTab] = useState<ChannelsTab>(readSearchTab)
+  // Undefined when rendered outside a RouterProvider (unit tests)
+  const router = useRouter({ warn: false }) as
+    | ReturnType<typeof useRouter>
+    | undefined
 
   useEffect(() => {
     const handleUrlChange = () => setTab(readSearchTab())
@@ -174,14 +184,30 @@ export function ChannelsPage() {
     return () => window.removeEventListener("popstate", handleUrlChange)
   }, [])
 
+  // Sidebar sub-items navigate with pushState (no popstate), so follow the router history too
+  useEffect(
+    () => router?.history.subscribe(() => setTab(readSearchTab())),
+    [router]
+  )
+
+  const selectTab = (next: ChannelsTab) => {
+    setTab(next)
+    void router?.navigate({ to: "/channels", search: { tab: next } } as never)
+  }
+
   const [selectedConnectionId, setSelectedConnectionId] = useState("")
   const [message, setMessage] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
 
+  const [providerFilter, setProviderFilter] = useState<ProviderFilter>("ALL")
+
   // Modals state
+  const [addChannelOpen, setAddChannelOpen] = useState(false)
   const [connectModalProvider, setConnectModalProvider] =
     useState<MarketplaceProvider | null>(null)
   const [wooModalOpen, setWooModalOpen] = useState(false)
+  // The WooCommerce store whose key is being changed / reconnected (null = a new connection)
+  const [wooEditConn, setWooEditConn] = useState<ChannelConnection | null>(null)
   const [oauthModalConn, setOauthModalConn] =
     useState<ChannelConnection | null>(null)
   const [oauthSession, setOauthSession] =
@@ -298,6 +324,15 @@ export function ChannelsPage() {
   const runs = isDemo ? demoRuns : (runsQuery.data ?? [])
 
   const integrationOnline = isDemo || healthQuery.data?.status === "ok"
+
+  // Opens the provider's own connect modal (WooCommerce has a dedicated form)
+  const openConnect = (provider: MarketplaceProvider) => {
+    setAddChannelOpen(false)
+    if (provider === "WOOCOMMERCE") {
+      setWooEditConn(null)
+      setWooModalOpen(true)
+    } else setConnectModalProvider(provider)
+  }
 
   const refreshAll = async () => {
     if (isDemo) return
@@ -426,7 +461,7 @@ export function ChannelsPage() {
             expiresInSeconds: 600
           })
           setMessage(
-            `Đã khởi tạo kết nối ${newConn.code}. Hãy hoàn tất ủy quyền OAuth 2.0 Lazada.`
+            `Đã khởi tạo kết nối ${newConn.code}. Hãy hoàn tất ủy quyền OAuth 2.0 ${getChannelProvider(newConn.provider).name}.`
           )
         } else {
           setMessage(
@@ -446,7 +481,7 @@ export function ChannelsPage() {
           setOauthSession(authRes)
         }
         setMessage(
-          `Đã khởi tạo kết nối ${created.code}. Vui lòng mở link Ủy quyền Lazada Seller Center.`
+          `Đã khởi tạo kết nối ${created.code}. Vui lòng mở link ủy quyền ${getChannelProvider(created.provider).name}.`
         )
       } else {
         setMessage(
@@ -646,6 +681,16 @@ export function ChannelsPage() {
     })
   }
 
+  const handleDisconnectWoo = async (conn: ChannelConnection) => {
+    if (
+      !window.confirm(
+        `Ngắt kết nối ${conn.shopName}? Hệ thống sẽ dừng nhận đơn và xóa webhook trên cửa hàng. Bạn có thể kết nối lại bằng khóa REST API.`
+      )
+    )
+      return
+    await handleDisconnect(conn)
+  }
+
   const handleTriggerOrderSync = async (input: TriggerConnectionSyncInput) => {
     if (!orderSyncConn) return
     setErrorMessage("")
@@ -696,7 +741,7 @@ export function ChannelsPage() {
         )
         setOrderSyncConn(null)
         setMessage(
-          `Đã đồng bộ đơn hàng Lazada (${newJob.code}) thành công cho ${orderSyncConn.shopName}.`
+          `Đã đồng bộ đơn hàng ${getChannelProvider(orderSyncConn.provider).name} (${newJob.code}) thành công cho ${orderSyncConn.shopName}.`
         )
         return
       }
@@ -723,16 +768,18 @@ export function ChannelsPage() {
           )
         )
         setMessage(
-          "Đã tính toán tồn khả dụng (trừ Safety Buffer) và đẩy tồn kho lên Lazada thành công."
+          "Đã tính toán tồn khả dụng (trừ Safety Buffer) và đẩy tồn kho lên kênh thành công."
         )
         return
       }
+      // The push runs in the background worker: a real store takes seconds per
+      // item, and a request that waits for it is cut by the gateway.
       const res = await triggerInventorySync(connectionId, {
-        executeImmediately: true
+        executeImmediately: false
       })
       await refreshAll()
       setMessage(
-        `Đã đẩy tồn kho lên sàn qua tiến trình ${res.job.code} (${res.job.status}).`
+        `Đã xếp lịch đẩy tồn kho lên sàn (${res.job.code}). Tiến trình chạy nền, xem kết quả ở tab Tác vụ đồng bộ.`
       )
     })
   }
@@ -742,7 +789,7 @@ export function ChannelsPage() {
     await actionMutation.mutateAsync(async () => {
       if (isDemo) {
         setMessage(
-          "Đã quét danh sách sản phẩm từ Lazada (`GetProducts`) và tự động khớp SellerSKU trùng với Catalog."
+          "Đã quét danh sách sản phẩm từ kênh và tự động khớp SKU trùng với Catalog."
         )
         return
       }
@@ -976,7 +1023,7 @@ export function ChannelsPage() {
           ...prev
         ])
         setMessage(
-          `Đã tạo ánh xạ SKU Lazada (${input.externalItemId} / ${input.externalSkuId}) thành công.`
+          `Đã ghép SKU (${input.externalItemId} / ${input.externalSkuId}) cho ${conn?.shopName ?? "gian hàng"} thành công.`
         )
         return
       }
@@ -1100,7 +1147,7 @@ export function ChannelsPage() {
           )
         )
         setMessage(
-          "Đã xử lý xung đột, tạo ánh xạ SKU và tự động nhập lại đơn hàng Lazada vào Sales!"
+          "Đã xử lý xung đột, tạo ánh xạ SKU và tự động nhập lại đơn hàng từ kênh vào Sales!"
         )
         return
       }
@@ -1128,7 +1175,7 @@ export function ChannelsPage() {
               : c
           )
         )
-        setMessage("Đã nhập lại đơn hàng Lazada thành công!")
+        setMessage("Đã nhập lại đơn hàng từ kênh thành công!")
         return
       }
       await retrySyncConflict(conflictId)
@@ -1149,7 +1196,10 @@ export function ChannelsPage() {
           tenantId: "00000000-0000-4000-8000-000000000001",
           code: `REC-00000${demoRuns.length + 4}`,
           connectionId: input.connectionId ?? null,
-          provider: "LAZADA" as const,
+          provider:
+            connections.find((c) => c.id === input.connectionId)?.provider ??
+            connections[0]?.provider ??
+            ("LAZADA" as const),
           runType: input.runType ?? "INCREMENTAL",
           status: "COMPLETED" as const,
           windowStart: new Date(Date.now() - 86400 * 1000).toISOString(),
@@ -1197,20 +1247,36 @@ export function ChannelsPage() {
   const openConflictCount = conflicts.filter((c) => c.status === "OPEN").length
   const branchMap = new Map(branches.map((b) => [b.id, b]))
   const warehouseMap = new Map(warehouses.map((w) => [w.id, w]))
+  const visibleConnections =
+    providerFilter === "ALL"
+      ? connections
+      : connections.filter((c) => c.provider === providerFilter)
+  const providerFilterOptions: Array<{
+    id: ProviderFilter
+    label: string
+    count: number
+  }> = [
+    { id: "ALL", label: "Tất cả", count: connections.length },
+    ...CHANNEL_PROVIDERS.map((p) => ({
+      id: p.id,
+      label: p.name,
+      count: connections.filter((c) => c.provider === p.id).length
+    }))
+  ]
 
   return (
     <main className="mx-auto max-w-[1520px] py-7">
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-[#16866f]">
-            Bán hàng đa kênh / Liên kết Sàn TMĐT
+            Bán hàng đa kênh
           </p>
           <h1 className="text-[32px] font-semibold tracking-[-0.03em] text-[#163d36]">
-            Kênh bán hàng & Tích hợp Lazada
+            Kênh bán hàng
           </h1>
           <p className="mt-1.5 text-sm text-slate-500">
-            Quản lý tập trung gian hàng Lazada & Shopee: tự động tải đơn hàng,
-            liên kết hàng hóa (SKU), phân bổ tồn kho và đối soát chênh lệch.
+            Kết nối sàn TMĐT và website bán hàng tại một nơi: nhận đơn hàng từ
+            kênh, ghép SKU, phân bổ tồn kho và đối soát chênh lệch.
           </p>
         </div>
 
@@ -1236,10 +1302,10 @@ export function ChannelsPage() {
 
           <Button
             type="button"
-            onClick={() => setConnectModalProvider("LAZADA")}
+            onClick={() => setAddChannelOpen(true)}
             className="gap-2 bg-[#16866f] text-white hover:bg-[#0f705d]"
           >
-            <Plus size={16} /> Kết nối gian hàng Lazada
+            <Plus size={16} /> Thêm kênh
           </Button>
         </div>
       </header>
@@ -1249,13 +1315,13 @@ export function ChannelsPage() {
         <MetricCard
           label="Gian hàng đang kết nối"
           value={`${connectedCount} / ${connections.length || 1}`}
-          sub="Hỗ trợ đa gian hàng Lazada & Shopee"
+          sub="Trên tất cả các kênh bán hàng"
           icon={Store}
         />
         <MetricCard
           label="Sản phẩm đã liên kết SKU"
           value={String(mappings.filter((m) => m.status === "ACTIVE").length)}
-          sub={`Trên tổng ${mappings.length} mã hàng trên sàn`}
+          sub={`Trên tổng ${mappings.length} mã hàng trên kênh`}
           icon={Link2}
         />
         <MetricCard
@@ -1265,16 +1331,16 @@ export function ChannelsPage() {
           icon={Boxes}
         />
         <MetricCard
-          label="Đơn sàn chờ xử lý xung đột"
+          label="Đơn từ kênh chờ xử lý xung đột"
           value={String(openConflictCount)}
           sub={
             openConflictCount > 0
-              ? "Nhấn để liên kết SKU & tạo đơn ngay"
-              : "Mọi đơn hàng từ sàn đều khớp"
+              ? "Nhấn để ghép SKU & tạo đơn ngay"
+              : "Mọi đơn hàng từ kênh đều khớp"
           }
           icon={AlertTriangle}
           warning={openConflictCount > 0}
-          onClick={() => setTab("conflicts")}
+          onClick={() => selectTab("conflicts")}
         />
       </section>
 
@@ -1284,7 +1350,7 @@ export function ChannelsPage() {
           <button
             key={item.id}
             type="button"
-            onClick={() => setTab(item.id)}
+            onClick={() => selectTab(item.id)}
             className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold transition-all duration-200 active:scale-[0.98] ${
               tab === item.id
                 ? "bg-gradient-to-r from-[#16866f] to-[#126b58] text-white shadow-[0_2px_10px_rgba(22,134,111,0.25)]"
@@ -1340,47 +1406,46 @@ export function ChannelsPage() {
         </div>
       )}
 
-      {/* TAB 1: OVERVIEW & LAZADA CONNECTIONS HUB */}
+      {/* TAB 1: CONNECTIONS (all providers) */}
       {tab === "overview" && (
         <div className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_3px_15px_rgba(20,50,45,0.04)]">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5">
               <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-orange-700">
-                  <Sparkles size={13} /> Quản lý Gian hàng Sàn TMĐT
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f5ee] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#16866f]">
+                  <Sparkles size={13} /> Gian hàng & Kết nối
                 </span>
                 <h2 className="mt-2 text-xl font-semibold text-[#163d36]">
-                  Danh sách Gian hàng Lazada & Shopee đã liên kết
+                  Các kênh bán hàng đã kết nối
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Mỗi gian hàng gắn với một Chi nhánh và Kho xuất hàng, tự động
+                  Mỗi kết nối gắn với một Chi nhánh và Kho xuất hàng, tự động
                   giữ lại tồn kho dự phòng tại cửa hàng để tránh bán vượt tồn.
                 </p>
               </div>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setWooModalOpen(true)}
-                  className="gap-1.5 text-xs"
-                >
-                  <Plus size={14} /> Thêm WooCommerce
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setConnectModalProvider("SHOPEE")}
-                  className="gap-1.5 text-xs"
-                >
-                  <Plus size={14} /> Thêm gian hàng Shopee
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => setConnectModalProvider("LAZADA")}
-                  className="gap-1.5 bg-[#16866f] text-xs text-white hover:bg-[#0f705d]"
-                >
-                  <Plus size={14} /> Thêm gian hàng Lazada
-                </Button>
+              <div
+                role="group"
+                aria-label="Lọc theo kênh"
+                className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1"
+              >
+                {providerFilterOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={providerFilter === opt.id}
+                    onClick={() => setProviderFilter(opt.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      providerFilter === opt.id
+                        ? "bg-white text-[#163d36] shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {opt.label}{" "}
+                    <span className="font-normal text-slate-400">
+                      ({opt.count})
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1396,23 +1461,30 @@ export function ChannelsPage() {
             ) : connections.length === 0 ? (
               <div className="py-12 text-center">
                 <p className="text-sm font-medium text-[#163d36]">
-                  Chưa có gian hàng Lazada nào được kết nối.
+                  Chưa có kênh bán hàng nào được kết nối.
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Nhấn &ldquo;Thêm gian hàng Lazada&rdquo; để đăng nhập cấp
-                  quyền hoặc kết nối bằng Token thử nghiệm.
+                  Nhấn &ldquo;Thêm kênh&rdquo; để chọn Lazada, Shopee hoặc
+                  WooCommerce và bắt đầu kết nối.
                 </p>
                 <Button
                   type="button"
-                  onClick={() => setConnectModalProvider("LAZADA")}
+                  onClick={() => setAddChannelOpen(true)}
                   className="mt-4 gap-2 bg-[#16866f] text-white hover:bg-[#0f705d]"
                 >
-                  <KeyRound size={15} /> Bắt đầu kết nối Lazada ngay
+                  <Plus size={15} /> Thêm kênh
                 </Button>
               </div>
+            ) : visibleConnections.length === 0 ? (
+              <p className="py-12 text-center text-sm text-slate-500">
+                Chưa có kết nối{" "}
+                {getChannelProvider(providerFilter as MarketplaceProvider).name}{" "}
+                nào.
+              </p>
             ) : (
               <div className="mt-5 grid gap-4 lg:grid-cols-2">
-                {connections.map((conn) => {
+                {visibleConnections.map((conn) => {
+                  const providerInfo = getChannelProvider(conn.provider)
                   const statusBadge = STATUS_BADGE[conn.status] ?? {
                     label: conn.status,
                     className: "bg-slate-100 text-slate-600"
@@ -1431,19 +1503,10 @@ export function ChannelsPage() {
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="flex items-center gap-3">
                             <span
-                              className={`flex h-11 w-11 items-center justify-center rounded-xl text-xs font-bold ${
-                                conn.provider === "LAZADA"
-                                  ? "bg-orange-50 text-orange-600"
-                                  : conn.provider === "WOOCOMMERCE"
-                                    ? "bg-purple-50 text-purple-700"
-                                    : "bg-amber-50 text-amber-700"
-                              }`}
+                              title={providerInfo.name}
+                              className={`flex h-11 w-11 items-center justify-center rounded-xl text-xs font-bold ${providerInfo.badgeClassName}`}
                             >
-                              {conn.provider === "LAZADA"
-                                ? "LZD"
-                                : conn.provider === "WOOCOMMERCE"
-                                  ? "WOO"
-                                  : "SHP"}
+                              {providerInfo.code}
                             </span>
                             <div>
                               <div className="flex items-center gap-2">
@@ -1483,6 +1546,7 @@ export function ChannelsPage() {
                               {warehouse?.name ?? "Tất cả kho CN"}
                             </p>
                           </div>
+                          {providerInfo.supportsInventorySync && (
                           <div>
                             <span className="text-[11px] text-slate-400">
                               Dự phòng / Đẩy tồn
@@ -1503,6 +1567,7 @@ export function ChannelsPage() {
                               </span>
                             </p>
                           </div>
+                          )}
                           <div>
                             <span className="text-[11px] text-slate-400">
                               Tải đơn gần nhất
@@ -1520,12 +1585,14 @@ export function ChannelsPage() {
                           </div>
                           <div>
                             <span className="text-[11px] text-slate-400">
-                              Ủy quyền sàn
+                              Xác thực
                             </span>
                             <p className="mt-0.5 font-medium text-slate-700">
-                              {conn.credentialSummary.hasAccessToken
-                                ? `Đang hiệu lực (v${conn.credentialSummary.credentialVersion})`
-                                : "Chưa cấp quyền"}
+                              {!providerInfo.supportsOAuth
+                                ? "Khóa REST API"
+                                : conn.credentialSummary.hasAccessToken
+                                  ? `Đang hiệu lực (v${conn.credentialSummary.credentialVersion})`
+                                  : "Chưa cấp quyền"}
                             </p>
                           </div>
                         </div>
@@ -1541,30 +1608,64 @@ export function ChannelsPage() {
                       <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={
-                                conn.status === "PENDING_AUTH" ||
-                                conn.status === "REAUTH_REQUIRED" ||
-                                conn.status === "TOKEN_EXPIRED"
-                                  ? "default"
-                                  : "outline"
-                              }
-                              onClick={() => handleOpenOAuthModal(conn)}
-                              className={
-                                conn.status === "PENDING_AUTH" ||
-                                conn.status === "REAUTH_REQUIRED" ||
-                                conn.status === "TOKEN_EXPIRED"
-                                  ? "h-8 gap-1.5 bg-[#16866f] text-xs text-white hover:bg-[#0f705d]"
-                                  : "h-8 gap-1.5 text-xs text-slate-700"
-                              }
-                            >
-                              <KeyRound size={13} />
-                              {conn.status === "CONNECTED"
-                                ? "Cấp lại quyền"
-                                : "Ủy quyền Lazada"}
-                            </Button>
+                            {providerInfo.supportsOAuth && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={
+                                  conn.status === "PENDING_AUTH" ||
+                                  conn.status === "REAUTH_REQUIRED" ||
+                                  conn.status === "TOKEN_EXPIRED"
+                                    ? "default"
+                                    : "outline"
+                                }
+                                onClick={() => handleOpenOAuthModal(conn)}
+                                className={
+                                  conn.status === "PENDING_AUTH" ||
+                                  conn.status === "REAUTH_REQUIRED" ||
+                                  conn.status === "TOKEN_EXPIRED"
+                                    ? "h-8 gap-1.5 bg-[#16866f] text-xs text-white hover:bg-[#0f705d]"
+                                    : "h-8 gap-1.5 text-xs text-slate-700"
+                                }
+                              >
+                                <KeyRound size={13} />
+                                {conn.status === "CONNECTED"
+                                  ? "Cấp lại quyền"
+                                  : `Ủy quyền ${providerInfo.name}`}
+                              </Button>
+                            )}
+
+                            {conn.provider === "WOOCOMMERCE" && (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setWooEditConn(conn)
+                                    setWooModalOpen(true)
+                                  }}
+                                  className="h-8 gap-1.5 text-xs text-slate-700"
+                                >
+                                  <KeyRound size={13} />
+                                  {conn.status === "DISCONNECTED"
+                                    ? "Kết nối lại"
+                                    : "Cập nhật key"}
+                                </Button>
+                                {conn.status !== "DISCONNECTED" && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={actionMutation.isPending}
+                                    onClick={() => handleDisconnectWoo(conn)}
+                                    className="h-8 gap-1.5 text-xs text-red-600 hover:text-red-700"
+                                  >
+                                    <Trash2 size={13} /> Ngắt kết nối
+                                  </Button>
+                                )}
+                              </>
+                            )}
 
                             <Button
                               type="button"
@@ -1577,18 +1678,23 @@ export function ChannelsPage() {
                               <RefreshCw size={13} /> Tải đơn hàng
                             </Button>
 
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={conn.status !== "CONNECTED"}
-                              onClick={() => handleTriggerInventorySync(conn.id)}
-                              className="h-8 gap-1.5 text-xs text-slate-700"
-                            >
-                              <Boxes size={13} /> Đẩy tồn kho
-                            </Button>
+                            {providerInfo.supportsInventorySync && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={conn.status !== "CONNECTED"}
+                                onClick={() =>
+                                  handleTriggerInventorySync(conn.id)
+                                }
+                                className="h-8 gap-1.5 text-xs text-slate-700"
+                              >
+                                <Boxes size={13} /> Đẩy tồn kho
+                              </Button>
+                            )}
                           </div>
 
+                          {providerInfo.supportsProductSync && (
                           <Button
                             type="button"
                             size="sm"
@@ -1598,10 +1704,12 @@ export function ChannelsPage() {
                           >
                             <Link2 size={13} /> Gợi ý nối SKU
                           </Button>
+                          )}
                         </div>
 
                         <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50/80 px-2.5 py-1.5 text-xs">
                           <div className="flex items-center gap-1">
+                            {providerInfo.supportsInventorySync && (
                             <Button
                               type="button"
                               size="sm"
@@ -1612,6 +1720,7 @@ export function ChannelsPage() {
                             >
                               <SlidersHorizontal size={13} /> Cấu hình đồng bộ
                             </Button>
+                            )}
 
                             <Button
                               type="button"
@@ -1648,7 +1757,8 @@ export function ChannelsPage() {
                               </Button>
                             )}
 
-                            {conn.status !== "DISCONNECTED" && (
+                            {conn.status !== "DISCONNECTED" &&
+                              conn.provider !== "WOOCOMMERCE" && (
                               <Button
                                 type="button"
                                 size="sm"
@@ -1683,54 +1793,21 @@ export function ChannelsPage() {
                 active: true,
                 onAction: null
               },
-              {
-                id: "lazada",
-                name: "Sàn TMĐT Lazada",
-                desc: "Đồng bộ đơn hàng, cập nhật tồn kho & liên kết mã ShopSKU",
-                icon: ShoppingBag,
-                color: "bg-orange-50 text-orange-600",
-                status: connections.some(
-                  (c) => c.provider === "LAZADA" && c.status === "CONNECTED"
+              ...CHANNEL_PROVIDERS.map((provider) => {
+                const active = connections.some(
+                  (c) => c.provider === provider.id && c.status === "CONNECTED"
                 )
-                  ? "Đang kết nối"
-                  : "Sẵn sàng kết nối",
-                active: connections.some(
-                  (c) => c.provider === "LAZADA" && c.status === "CONNECTED"
-                ),
-                onAction: () => setConnectModalProvider("LAZADA")
-              },
-              {
-                id: "shopee",
-                name: "Sàn TMĐT Shopee",
-                desc: "Đồng bộ sản phẩm, đơn hàng và tồn kho Shopee Kênh Người Bán",
-                icon: ShoppingBag,
-                color: "bg-amber-50 text-amber-600",
-                status: connections.some(
-                  (c) => c.provider === "SHOPEE" && c.status === "CONNECTED"
-                )
-                  ? "Đang kết nối"
-                  : "Sẵn sàng kết nối",
-                active: connections.some(
-                  (c) => c.provider === "SHOPEE" && c.status === "CONNECTED"
-                ),
-                onAction: () => setConnectModalProvider("SHOPEE")
-              },
-              {
-                id: "woocommerce",
-                name: "Website WooCommerce",
-                desc: "Nhận đơn hàng từ cửa hàng WooCommerce (webhook tự động)",
-                icon: Globe2,
-                color: "bg-purple-50 text-purple-600",
-                status: connections.some(
-                  (c) => c.provider === "WOOCOMMERCE" && c.status === "CONNECTED"
-                )
-                  ? "Đang kết nối"
-                  : "Sẵn sàng kết nối",
-                active: connections.some(
-                  (c) => c.provider === "WOOCOMMERCE" && c.status === "CONNECTED"
-                ),
-                onAction: () => setWooModalOpen(true)
-              },
+                return {
+                  id: provider.id.toLowerCase(),
+                  name: provider.name,
+                  desc: provider.summary,
+                  icon: provider.id === "WOOCOMMERCE" ? Globe2 : ShoppingBag,
+                  color: provider.badgeClassName,
+                  status: active ? "Đang kết nối" : "Sẵn sàng kết nối",
+                  active,
+                  onAction: () => openConnect(provider.id)
+                }
+              }),
               {
                 id: "social",
                 name: "Website & Facebook / Zalo",
@@ -1875,6 +1952,13 @@ export function ChannelsPage() {
       {tab === "references" && <SalesReferencesPanel />}
 
       {/* MODALS */}
+      {addChannelOpen && (
+        <AddChannelModal
+          onClose={() => setAddChannelOpen(false)}
+          onSelect={openConnect}
+        />
+      )}
+
       {connectModalProvider && (
         <LazadaConnectionModal
           branches={branches}
@@ -1892,13 +1976,21 @@ export function ChannelsPage() {
           branches={branches}
           warehouses={warehouses}
           isDemo={isDemo}
+          connection={wooEditConn}
           onClose={() => setWooModalOpen(false)}
           onConnected={async (conn) => {
             setWooModalOpen(false)
-            if (isDemo) setDemoConnections((prev) => [conn, ...prev])
+            if (isDemo)
+              setDemoConnections((prev) =>
+                prev.some((c) => c.id === conn.id)
+                  ? prev.map((c) => (c.id === conn.id ? conn : c))
+                  : [conn, ...prev]
+              )
             else await refreshAll()
             setMessage(
-              `Đã kết nối WooCommerce ${conn.shopName}. Webhook đã được tạo tự động trên cửa hàng.`
+              wooEditConn
+                ? `Đã cập nhật khóa REST API của ${conn.shopName}. Webhook đã được tạo lại trên cửa hàng.`
+                : `Đã kết nối WooCommerce ${conn.shopName}. Webhook đã được tạo tự động trên cửa hàng.`
             )
           }}
         />
@@ -1928,12 +2020,16 @@ export function ChannelsPage() {
             setHealthModalConn(null)
             setHealthData(null)
           }}
-          onRefreshToken={() => handleRefreshToken(healthModalConn)}
+          onRefreshToken={
+            getChannelProvider(healthModalConn.provider).supportsTokenRefresh
+              ? () => handleRefreshToken(healthModalConn)
+              : undefined
+          }
         />
       )}
 
       {orderSyncConn && (
-        <LazadaOrderSyncModal
+        <ChannelOrderSyncModal
           connection={orderSyncConn}
           pending={actionMutation.isPending}
           error={actionMutation.isError ? errorMessage : ""}
@@ -2045,6 +2141,6 @@ function extractApiError(error: unknown): string {
   return (
     msg ||
     code ||
-    "Không thể kết nối tới Integration Service. Vui lòng kiểm tra quyền hạn hoặc cấu hình Lazada."
+    "Không thể kết nối tới Integration Service. Vui lòng kiểm tra quyền hạn hoặc cấu hình kênh bán hàng."
   )
 }

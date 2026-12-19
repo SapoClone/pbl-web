@@ -1,3 +1,3 @@
 export * from "./health"
-export * from "./lazada"
+export * from "./channels"
 export * from "./woocommerce"

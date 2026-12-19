@@ -64,12 +64,14 @@ export function WooCommerceGuide() {
         </ul>
       </section>
       <section>
-        <h4 className="font-semibold">4. Giới hạn hiện tại</h4>
+        <h4 className="font-semibold">4. Phạm vi đồng bộ</h4>
         <ul className="ml-4 list-disc">
-          <li>Chỉ nhận đơn hàng về hệ thống.</li>
+          <li>Nhận đơn hàng về hệ thống qua webhook.</li>
           <li>
-            Chưa đẩy tồn kho và chưa đồng bộ danh sách sản phẩm lên WooCommerce.
+            Đẩy tồn kho lên sản phẩm WooCommerce và lấy danh sách sản phẩm để nối
+            SKU (khóa REST cần quyền Read/Write).
           </li>
+          <li>Giá bán và nội dung sản phẩm chưa được đẩy lên WooCommerce.</li>
         </ul>
       </section>
       <section>
@@ -97,24 +99,48 @@ export function WooCommerceGuide() {
   )
 }
 
+// A stored Woo connection keeps the store's home URL as its external shop id
+const siteUrlOf = (conn: ChannelConnection) =>
+  /^https?:\/\//i.test(conn.externalShopId)
+    ? conn.externalShopId
+    : `https://${conn.externalShopId}`
+
 export function WooCommerceConnectModal({
   branches,
   warehouses,
   isDemo,
+  connection,
   onClose,
   onConnected
 }: {
   branches: Branch[]
   warehouses: InventoryWarehouse[]
   isDemo?: boolean
+  /** Set to change the key of (or reconnect) this store: site URL is fixed, only the key and secret are typed */
+  connection?: ChannelConnection | null
   onClose: () => void
   onConnected: (conn: ChannelConnection) => void | Promise<void>
 }) {
-  const [siteUrl, setSiteUrl] = useState("")
+  const [siteUrl, setSiteUrl] = useState(
+    connection ? siteUrlOf(connection) : ""
+  )
   const [consumerKey, setConsumerKey] = useState("")
-  const [shopName, setShopName] = useState("")
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? "")
-  const [warehouseId, setWarehouseId] = useState("")
+  const [shopName, setShopName] = useState(connection?.shopName ?? "")
+  const [branchId, setBranchId] = useState(
+    connection?.branchId ?? branches[0]?.id ?? ""
+  )
+  const [warehouseId, setWarehouseId] = useState(connection?.warehouseId ?? "")
+  const reconnecting = connection?.status === "DISCONNECTED"
+  const title = !connection
+    ? "Kết nối cửa hàng WooCommerce"
+    : reconnecting
+      ? "Kết nối lại cửa hàng WooCommerce"
+      : "Cập nhật khóa REST API WooCommerce"
+  const submitLabel = !connection
+    ? "Kết nối"
+    : reconnecting
+      ? "Kết nối lại"
+      : "Cập nhật key"
   const [fieldErrors, setFieldErrors] = useState<WooCommerceFieldErrors>({})
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
@@ -145,7 +171,7 @@ export function WooCommerceConnectModal({
     try {
       const conn: ChannelConnection = isDemo
         ? {
-            id: `demo-woo-${Date.now()}`,
+            id: connection?.id ?? `demo-woo-${Date.now()}`,
             tenantId: "00000000-0000-4000-8000-000000000001",
             code: `CON-W${Date.now() % 100000}`,
             provider: "WOOCOMMERCE",
@@ -198,7 +224,7 @@ export function WooCommerceConnectModal({
               id="woo-connect-title"
               className="text-xl font-semibold text-[#163d36]"
             >
-              Kết nối cửa hàng WooCommerce
+              {title}
             </h2>
             <p className="mt-1 text-xs text-slate-500">
               Nhận đơn hàng từ website WooCommerce. Webhook được tạo tự động.
@@ -221,7 +247,10 @@ export function WooCommerceConnectModal({
               value={siteUrl}
               onChange={(e) => setSiteUrl(e.target.value)}
               placeholder="https://shop.example.com"
-              className={inputClass}
+              readOnly={Boolean(connection)}
+              className={
+                connection ? `${inputClass} bg-slate-50 text-slate-500` : inputClass
+              }
               autoComplete="off"
             />
             {fieldErrors.siteUrl && (
@@ -337,7 +366,7 @@ export function WooCommerceConnectModal({
               disabled={pending}
               className="bg-[#16866f] text-white hover:bg-[#0f705d]"
             >
-              {pending ? "Đang kết nối..." : "Kết nối"}
+              {pending ? "Đang kết nối..." : submitLabel}
             </Button>
           </div>
         </form>
