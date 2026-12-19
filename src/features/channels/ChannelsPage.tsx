@@ -89,6 +89,7 @@ import {
   SyncJobsPanel
 } from "./LazadaPanels"
 import { WooCommerceConnectModal } from "./WooCommerceConnectModal"
+import { SalesReferencesPanel } from "./SalesReferencesPanel"
 import {
   buildDemoHealth,
   buildDemoReconciliationDetail,
@@ -108,13 +109,15 @@ export type ChannelsTab =
   | "sync-jobs"
   | "conflicts"
   | "reconciliation"
+  | "references"
 
 export const CHANNEL_TABS: Array<{ id: ChannelsTab; label: string }> = [
   { id: "overview", label: "Tổng quan & Gian hàng Lazada" },
   { id: "sku-mappings", label: "Ánh xạ SKU Lazada" },
   { id: "sync-jobs", label: "Lịch sử đồng bộ" },
   { id: "conflicts", label: "Xung đột đồng bộ" },
-  { id: "reconciliation", label: "Đối soát đa kênh" }
+  { id: "reconciliation", label: "Đối soát đa kênh" },
+  { id: "references", label: "Kênh bán & quầy POS" }
 ]
 
 const STATUS_BADGE: Record<
@@ -1868,6 +1871,8 @@ export function ChannelsPage() {
           pending={actionMutation.isPending}
         />
       )}
+
+      {tab === "references" && <SalesReferencesPanel />}
 
       {/* MODALS */}
       {connectModalProvider && (

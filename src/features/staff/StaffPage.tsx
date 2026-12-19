@@ -23,6 +23,7 @@ import { TableSkeleton } from "@/components/ui/table-skeleton"
 import { usePermissions } from "@/lib/permissions"
 import { RolesPanel } from "./RolesPanel"
 import { ShiftsPanel } from "./ShiftsPanel"
+import { StaffSalesPanel } from "./StaffSalesPanel"
 
 const inputClass =
   "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#16866f] focus:ring-4 focus:ring-[#16866f]/10"
@@ -153,18 +154,19 @@ const DEMO_ROLES: Role[] = [
   { id: "role-accountant", name: "Kế toán", code: "accountant", key: "accountant", description: "Theo dõi doanh thu, công nợ và báo cáo tài chính", isSeeded: true, isOwner: false, memberCount: 1, permissionCount: 14 }
 ]
 
-type StaffTab = "members" | "roles" | "shifts"
+type StaffTab = "members" | "roles" | "shifts" | "sales"
 
 const staffTabs: Array<{ id: StaffTab; label: string }> = [
   { id: "members", label: "Nhân viên" },
   { id: "roles", label: "Vai trò & phân quyền" },
-  { id: "shifts", label: "Ca làm việc" }
+  { id: "shifts", label: "Ca làm việc" },
+  { id: "sales", label: "Doanh số nhân viên" }
 ]
 
 export function StaffPage() {
   const requestedTab = useRouterState({ select: (state) => new URLSearchParams(state.location.searchStr).get("tab") })
   const navigate = useNavigate()
-  const tab: StaffTab = requestedTab === "roles" || requestedTab === "shifts" ? requestedTab : "members"
+  const tab: StaffTab = requestedTab === "roles" || requestedTab === "shifts" || requestedTab === "sales" ? requestedTab : "members"
   return (
     <main className="mx-auto max-w-[1480px] py-7">
       <div role="tablist" aria-label="Nhân viên và quyền" className="mb-6 flex gap-1 border-b border-slate-200">
@@ -183,7 +185,7 @@ export function StaffPage() {
           </button>
         ))}
       </div>
-      {tab === "roles" ? <RolesPanel /> : tab === "shifts" ? <ShiftsPanel /> : <MembersPanel />}
+      {tab === "roles" ? <RolesPanel /> : tab === "shifts" ? <ShiftsPanel /> : tab === "sales" ? <StaffSalesPanel /> : <MembersPanel />}
     </main>
   )
 }

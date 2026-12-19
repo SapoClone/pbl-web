@@ -265,3 +265,52 @@ export const getGrossProfitSummaryReport = async (params: {
   )
   return data
 }
+
+// Additional analytics routes exposed by Insight for the dashboard and the
+// expanded report filters.
+export const getInsightDashboardOverview = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/dashboard/overview", { params })).data
+export const getInsightDashboardTopProducts = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/dashboard/top-products", { params })).data
+export const getInsightDashboardChannelBreakdown = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/dashboard/channel-breakdown", { params })).data
+export const getSalesReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/sales", { params })).data
+export const getSalesByBranchReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/sales/by-branch", { params })).data
+export const getSalesByEmployeeReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/sales/by-employee", { params })).data
+export const getSalesByCustomerGroupReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/sales/by-customer-group", { params })).data
+export const getInventoryReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/inventory", { params })).data
+export const getLowStockReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/inventory/low-stock", { params })).data
+export const getGrossProfitByProductReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/gross-profit/by-product", { params })).data
+export const getGrossProfitByBranchReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/gross-profit/by-branch", { params })).data
+export const getBranchComparisonReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/branches/comparison", { params })).data
+export const getBranchRankingReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/branches/ranking", { params })).data
+export const getSalesSummaryHourly = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/sales-summary/hourly", { params })).data
+export const getSalesSummaryByChannel = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/sales-summary/by-channel", { params })).data
+export const getSalesSummaryTopProducts = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/sales-summary/top-products", { params })).data
+export const getSalesSummaryByBranch = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/sales-summary/by-branch", { params })).data
+export const getAttentionItems = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/attention-items", { params })).data
+export const exportInsightReport = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Blob>("/insight/api/v1/reports/export", { params, responseType: "blob" })).data
+export const createInsightExportJob = async (input: Record<string, unknown>) =>
+  (await gatewayClient.post<Record<string, unknown>>("/insight/api/v1/insight/export-jobs", input)).data
+export const listInsightExportJobs = async (params: Record<string, unknown> = {}) =>
+  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/export-jobs", { params })).data
+export const getInsightExportJob = async (id: string) =>
+  (await gatewayClient.get<Record<string, unknown>>(`/insight/api/v1/insight/export-jobs/${id}`)).data
+export const downloadInsightExportJob = async (id: string) =>
+  (await gatewayClient.get<Blob>(`/insight/api/v1/insight/export-jobs/${id}/download`, { responseType: "blob" })).data

@@ -40,6 +40,7 @@ import {
 import { evaluateCoupon } from "@/api/sales/promotions"
 import { products as demoCatalogProducts } from "@/shared/dashboard/dashboard.mock"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
+import { PosOperationsPanel } from "./PosOperationsPanel"
 
 type PosProductItem = {
   /** The catalog variant: what the checkout sells (the SKU code is for people) */
@@ -1316,6 +1317,7 @@ export function PosPage() {
           onClose={() => setReceipt(null)}
         />
       )}
+      <PosOperationsPanel />
     </main>
   )
 }
