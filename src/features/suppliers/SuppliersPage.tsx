@@ -915,6 +915,7 @@ function SupplierFormFields({
 type PoDraftLine = {
   id: string
   skuId: string
+  productQuery: string
   qty: string
   cost: string
 }
@@ -935,6 +936,19 @@ export function PurchaseForm({
   saved: () => Promise<void>
 }) {
   const [supplierId, setSupplierId] = useState("")
+  const [supplierQuery, setSupplierQuery] = useState("")
+  const [supplierOptionsOpen, setSupplierOptionsOpen] = useState(false)
+  const activeSuppliers = useMemo(
+    () => suppliers.filter((supplier) => supplier.status === "ACTIVE"),
+    [suppliers]
+  )
+  const filteredSuppliers = useMemo(() => {
+    const query = supplierQuery.trim().toLocaleLowerCase("vi")
+    if (!query) return activeSuppliers
+    return activeSuppliers.filter((supplier) =>
+      `${supplier.name} ${supplier.code}`.toLocaleLowerCase("vi").includes(query)
+    )
+  }, [activeSuppliers, supplierQuery])
   const activeBranches = useMemo(
     () => branches.filter((branch) => branch.status === "active"),
     [branches]
@@ -953,6 +967,9 @@ export function PurchaseForm({
     activeBranches[0]?.id ?? ""
   )
   const [warehouseId, setWarehouseId] = useState("")
+  const [productOptionsLineId, setProductOptionsLineId] = useState<string | null>(
+    null
+  )
   const branchWarehouses = useMemo(
     () => {
       if (branchId === UNASSIGNED_WAREHOUSE_SCOPE) return unassignedWarehouses
@@ -968,7 +985,7 @@ export function PurchaseForm({
   const [expectedDate, setExpectedDate] = useState("")
   const [note, setNote] = useState("")
   const [lines, setLines] = useState<PoDraftLine[]>([
-    { id: "po-line-1", skuId: "", qty: "10", cost: "" }
+    { id: "po-line-1", skuId: "", productQuery: "", qty: "", cost: "" }
   ])
   const [error, setError] = useState("")
 
@@ -1003,7 +1020,8 @@ export function PurchaseForm({
       {
         id: `po-line-${Date.now()}-${prev.length}`,
         skuId: "",
-        qty: "1",
+        productQuery: "",
+        qty: "",
         cost: ""
       }
     ])
@@ -1018,15 +1036,7 @@ export function PurchaseForm({
       prev.map((l) => {
         if (l.id !== id) return l
         if (field === "skuId") {
-          const found = variants.find((v) => v.variantId === val)
-          return {
-            ...l,
-            skuId: val,
-            cost:
-              !l.cost && found?.price
-                ? String(Math.round(found.price * 0.65))
-                : l.cost
-          }
+          return { ...l, skuId: val, cost: val === l.skuId ? l.cost : "" }
         }
         return { ...l, [field]: val }
       })
@@ -1048,6 +1058,12 @@ export function PurchaseForm({
 
   const m = useMutation({
     mutationFn: async () => {
+      if (!supplierId) {
+        throw new Error("Vui lòng chọn nhà cung cấp.")
+      }
+      if (!warehouseId) {
+        throw new Error("Vui lòng chọn kho nhận.")
+      }
       const seen = new Set<string>()
       const validItems = lines.map((l) => {
         if (!l.skuId || !l.qty || Number(l.qty) <= 0 || Number(l.cost) < 0) {
@@ -1092,21 +1108,86 @@ export function PurchaseForm({
         className="grid gap-4 sm:grid-cols-2"
       >
         <Field label="Nhà cung cấp *">
-          <select
-            className={input}
-            required
-            value={supplierId}
-            onChange={(e) => setSupplierId(e.target.value)}
-          >
-            <option value="">Chọn NCC</option>
-            {suppliers
-              .filter((x) => x.status === "ACTIVE")
-              .map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name} ({x.code})
-                </option>
-              ))}
-          </select>
+          <div className="relative" onBlur={() => setSupplierOptionsOpen(false)}>
+            <Search
+              aria-hidden="true"
+              size={15}
+              className="absolute inset-y-0 left-3 my-auto text-slate-400"
+            />
+            <input
+              className={`block ${input} pl-9 ${supplierId ? "pr-9" : ""}`}
+              type="text"
+              role="combobox"
+              aria-label="Nhà cung cấp *"
+              aria-expanded={supplierOptionsOpen}
+              aria-controls="purchase-supplier-options"
+              aria-autocomplete="list"
+              autoComplete="off"
+              required
+              readOnly={Boolean(supplierId)}
+              value={supplierQuery}
+              placeholder="Tìm theo tên hoặc mã NCC..."
+              onFocus={() => {
+                if (!supplierId) setSupplierOptionsOpen(true)
+              }}
+              onChange={(event) => {
+                setSupplierId("")
+                setSupplierQuery(event.target.value)
+                setSupplierOptionsOpen(true)
+              }}
+            />
+            {supplierId && (
+              <button
+                type="button"
+                aria-label="Xóa nhà cung cấp đã chọn"
+                onClick={() => {
+                  setSupplierId("")
+                  setSupplierQuery("")
+                  setSupplierOptionsOpen(true)
+                }}
+                className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-700"
+              >
+                <X size={15} />
+              </button>
+            )}
+            {supplierOptionsOpen && (
+              <div
+                id="purchase-supplier-options"
+                role="listbox"
+                aria-label="Kết quả nhà cung cấp"
+                className="absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
+              >
+                {filteredSuppliers.length > 0 ? (
+                  filteredSuppliers.map((supplier) => (
+                    <button
+                      key={supplier.id}
+                      type="button"
+                      role="option"
+                      aria-selected={supplier.id === supplierId}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setSupplierId(supplier.id)
+                        setSupplierQuery(`${supplier.name} (${supplier.code})`)
+                        setSupplierOptionsOpen(false)
+                      }}
+                      className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50"
+                    >
+                      <span className="font-medium text-[#163d36]">
+                        {supplier.name}
+                      </span>
+                      <small className="mt-0.5 block text-xs text-slate-500">
+                        Mã NCC: {supplier.code}
+                      </small>
+                    </button>
+                  ))
+                ) : (
+                  <p className="px-3 py-4 text-center text-sm text-slate-500">
+                    Không tìm thấy nhà cung cấp phù hợp.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
         </Field>
 
         <Field label="Chi nhánh *">
@@ -1162,93 +1243,188 @@ export function PurchaseForm({
           />
         </Field>
 
-        <Field label="Ghi chú đơn mua">
-          <input
-            className={input}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Điều khoản giao hàng, chiết khấu..."
-          />
-        </Field>
-
         <div className="sm:col-span-2">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-medium text-slate-600">
               Danh sách sản phẩm đặt mua ({lines.length} dòng) *
             </span>
-            <button
-              type="button"
-              onClick={addLine}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#e6f5ee] px-2.5 py-1 text-xs font-semibold text-[#16866f] transition hover:bg-[#d4ede2]"
-            >
-              <Plus size={13} /> Thêm dòng sản phẩm
-            </button>
           </div>
 
-          <div className="max-h-60 space-y-2.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
             {lines.map((line, index) => (
               <div
                 key={line.id}
-                className="grid items-end gap-2.5 rounded-lg border border-slate-200/80 bg-white p-2.5 sm:grid-cols-[1fr_100px_140px_36px]"
+                className="relative rounded-lg border border-slate-200/80 bg-white p-2.5"
               >
-                <label className="text-[11px] font-medium text-slate-600">
+                <label className="block pr-10 pt-1 text-[11px] font-medium text-slate-600">
                   Sản phẩm #{index + 1} *
-                  <select
-                    className={input}
-                    required
-                    value={line.skuId}
-                    onChange={(e) =>
-                      updateLine(line.id, "skuId", e.target.value)
-                    }
+                  <div
+                    className="relative"
+                    onBlur={() => {
+                      if (productOptionsLineId === line.id) {
+                        setProductOptionsLineId(null)
+                      }
+                    }}
                   >
-                    <option value="">Chọn sản phẩm</option>
-                    {variants.map((x) => (
-                      <option key={x.variantId} value={x.variantId}>
-                        {x.name}
-                        {x.label ? ` - ${x.label}` : ""} ({x.skuCode})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="text-[11px] font-medium text-slate-600">
-                  Số lượng *
-                  <input
-                    className={input}
-                    required
-                    min="0.001"
-                    step="0.001"
-                    type="number"
-                    value={line.qty}
-                    onChange={(e) => updateLine(line.id, "qty", e.target.value)}
-                  />
-                </label>
-
-                <label className="text-[11px] font-medium text-slate-600">
-                  Đơn giá nhập (₫) *
-                  <input
-                    className={input}
-                    required
-                    min="0"
-                    step="1"
-                    type="number"
-                    value={line.cost}
-                    onChange={(e) =>
-                      updateLine(line.id, "cost", e.target.value)
-                    }
-                  />
+                    <Search
+                      aria-hidden="true"
+                      size={15}
+                      className="absolute inset-y-0 left-3 my-auto text-slate-400"
+                    />
+                    <input
+                      className={`${input} block pl-9 ${line.skuId ? "pr-9" : ""}`}
+                      type="text"
+                      role="combobox"
+                      aria-label={`Sản phẩm #${index + 1} *`}
+                      aria-expanded={productOptionsLineId === line.id}
+                      aria-controls={`purchase-product-options-${line.id}`}
+                      aria-autocomplete="list"
+                      autoComplete="off"
+                      required
+                      readOnly={Boolean(line.skuId)}
+                      value={line.productQuery}
+                      placeholder="Tìm theo tên sản phẩm hoặc SKU..."
+                      onFocus={() => {
+                        if (!line.skuId) setProductOptionsLineId(line.id)
+                      }}
+                      onChange={(event) => {
+                        updateLine(line.id, "skuId", "")
+                        updateLine(line.id, "productQuery", event.target.value)
+                        setProductOptionsLineId(line.id)
+                      }}
+                    />
+                    {line.skuId && (
+                      <button
+                        type="button"
+                        aria-label={`Xóa sản phẩm #${index + 1}`}
+                        onClick={() => {
+                          updateLine(line.id, "skuId", "")
+                          updateLine(line.id, "productQuery", "")
+                          setProductOptionsLineId(line.id)
+                        }}
+                        className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-700"
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                    {productOptionsLineId === line.id && !line.skuId && (
+                      <div
+                        id={`purchase-product-options-${line.id}`}
+                        role="listbox"
+                        aria-label={`Kết quả sản phẩm #${index + 1}`}
+                        className="absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
+                      >
+                        {variants.filter((variant) => {
+                          const query = line.productQuery
+                            .trim()
+                            .toLocaleLowerCase("vi")
+                          return (
+                            !query ||
+                            `${variant.name} ${variant.label ?? ""} ${variant.skuCode}`
+                              .toLocaleLowerCase("vi")
+                              .includes(query)
+                          )
+                        }).length > 0 ? (
+                          variants
+                            .filter((variant) => {
+                              const query = line.productQuery
+                                .trim()
+                                .toLocaleLowerCase("vi")
+                              return (
+                                !query ||
+                                `${variant.name} ${variant.label ?? ""} ${variant.skuCode}`
+                                  .toLocaleLowerCase("vi")
+                                  .includes(query)
+                              )
+                            })
+                            .map((variant) => (
+                              <button
+                                key={variant.variantId}
+                                type="button"
+                                role="option"
+                                aria-selected={false}
+                                onMouseDown={(event) => event.preventDefault()}
+                                onClick={() => {
+                                  updateLine(line.id, "skuId", variant.variantId)
+                                  updateLine(
+                                    line.id,
+                                    "productQuery",
+                                    `${variant.name}${variant.label ? ` - ${variant.label}` : ""} (${variant.skuCode})`
+                                  )
+                                  setProductOptionsLineId(null)
+                                }}
+                                className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-emerald-50"
+                              >
+                                <span className="font-medium text-[#163d36]">
+                                  {variant.name}
+                                  {variant.label ? ` - ${variant.label}` : ""}
+                                </span>
+                                <small className="mt-0.5 block text-xs text-slate-500">
+                                  SKU: {variant.skuCode}
+                                </small>
+                              </button>
+                            ))
+                        ) : (
+                          <p className="px-3 py-4 text-center text-sm text-slate-500">
+                            Không tìm thấy sản phẩm phù hợp.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </label>
 
                 <button
                   type="button"
                   disabled={lines.length === 1}
                   onClick={() => removeLine(line.id)}
-                  className="flex h-10 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                  title="Xóa dòng"
+                  aria-label={`Xóa dòng sản phẩm #${index + 1}`}
+                  className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-red-600 transition hover:bg-red-100 hover:text-red-700 disabled:cursor-not-allowed disabled:bg-red-50/50 disabled:text-red-300"
                 >
                   <Trash2 size={15} />
                 </button>
+
+                <div className="mt-2 grid grid-cols-2 items-end gap-2.5">
+                  <label className="text-[11px] font-medium text-slate-600">
+                    Số lượng *
+                    <input
+                      className={`${input} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                      required
+                      min="0.001"
+                      step="0.001"
+                      type="number"
+                      value={line.qty}
+                      onChange={(e) =>
+                        updateLine(line.id, "qty", e.target.value)
+                      }
+                    />
+                  </label>
+
+                  <label className="text-[11px] font-medium text-slate-600">
+                    Đơn giá nhập (₫) *
+                    <input
+                      className={`${input} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                      required
+                      min="0"
+                      step="1"
+                      type="number"
+                      value={line.cost}
+                      onChange={(e) =>
+                        updateLine(line.id, "cost", e.target.value)
+                      }
+                    />
+                  </label>
+                </div>
               </div>
             ))}
+            <button
+              type="button"
+              onClick={addLine}
+              className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-[#16866f]/35 bg-[#e6f5ee] px-3 py-2 text-xs font-semibold text-[#16866f] transition hover:bg-[#d4ede2]"
+            >
+              <Plus size={13} /> Thêm dòng sản phẩm
+            </button>
           </div>
 
           <div className="mt-2.5 flex items-center justify-between rounded-lg bg-[#f4fbf8] px-3.5 py-2.5 text-xs">
@@ -1260,6 +1436,16 @@ export function PurchaseForm({
             </span>
           </div>
         </div>
+
+        <label className="block text-xs font-medium text-slate-600 sm:col-span-2">
+          Ghi chú đơn mua
+          <input
+            className={input}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Điều khoản giao hàng, chiết khấu..."
+          />
+        </label>
 
         {error && (
           <p className="text-sm text-red-600 sm:col-span-2">{error}</p>

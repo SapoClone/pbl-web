@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import * as procurement from "@/api/inventory/procurement"
 import type { Warehouse } from "@/api/inventory/stock"
 import type { Branch } from "@/api/platform/branches"
+import type { CatalogVariant } from "@/api/catalog/variants"
 import { PurchaseForm, SupplierForm } from "./SuppliersPage"
 
 vi.mock("@/api/inventory/procurement", async (importOriginal) => {
@@ -91,6 +92,29 @@ const warehouses: Warehouse[] = [
   }
 ]
 
+const variants: CatalogVariant[] = [
+  {
+    variantId: "sku1",
+    productId: "product1",
+    name: "Robusta Buôn Ma Thuột",
+    label: null,
+    skuCode: "ROBUSTA-01",
+    barcode: null,
+    price: 200000,
+    status: "active"
+  },
+  {
+    variantId: "sku2",
+    productId: "product2",
+    name: "Arabica Cầu Đất",
+    label: "250g",
+    skuCode: "ARABICA-02",
+    barcode: null,
+    price: 180000,
+    status: "active"
+  }
+]
+
 const listRow: procurement.Supplier = {
   id: "s1",
   code: "NCC01",
@@ -109,6 +133,103 @@ afterEach(() => {
 })
 
 describe("PurchaseForm branch selection", () => {
+  it("searches products by name or SKU and locks a selected product until cleared", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <PurchaseForm
+          suppliers={[listRow]}
+          branches={branches}
+          warehouses={warehouses}
+          variants={variants}
+          close={vi.fn()}
+          saved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </QueryClientProvider>
+    )
+
+    const productInput = screen.getByRole("combobox", {
+      name: "Sản phẩm #1 *"
+    })
+    expect(screen.getByRole("spinbutton", { name: "Số lượng *" })).toHaveValue(
+      null
+    )
+    expect(
+      screen.getByRole("spinbutton", { name: "Đơn giá nhập (₫) *" })
+    ).toHaveValue(null)
+    fireEvent.focus(productInput)
+    fireEvent.change(productInput, { target: { value: "ROBUSTA-01" } })
+
+    const results = screen.getByRole("listbox", {
+      name: "Kết quả sản phẩm #1"
+    })
+    expect(results).toHaveTextContent("Robusta Buôn Ma Thuột")
+    expect(results).not.toHaveTextContent("Arabica Cầu Đất")
+
+    fireEvent.click(screen.getByRole("option", { name: /ROBUSTA-01/ }))
+
+    expect(productInput).toHaveValue("Robusta Buôn Ma Thuột (ROBUSTA-01)")
+    expect(productInput).toHaveAttribute("readonly")
+    expect(
+      screen.getByRole("spinbutton", { name: "Đơn giá nhập (₫) *" })
+    ).toHaveValue(null)
+
+    fireEvent.click(screen.getByRole("button", { name: "Xóa sản phẩm #1" }))
+    expect(productInput).toHaveValue("")
+    expect(productInput).not.toHaveAttribute("readonly")
+  })
+
+  it("searches suppliers by name or code and selects the matching supplier", async () => {
+    const secondSupplier = {
+      ...listRow,
+      id: "s2",
+      code: "NCC02",
+      name: "Cong ty B"
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <PurchaseForm
+          suppliers={[listRow, secondSupplier]}
+          branches={branches}
+          warehouses={warehouses}
+          variants={[]}
+          close={vi.fn()}
+          saved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </QueryClientProvider>
+    )
+
+    const supplierInput = screen.getByRole("combobox", {
+      name: "Nhà cung cấp *"
+    })
+    fireEvent.focus(supplierInput)
+    fireEvent.change(supplierInput, { target: { value: "NCC02" } })
+
+    const results = screen.getByRole("listbox", {
+      name: "Kết quả nhà cung cấp"
+    })
+    expect(results).toHaveTextContent("Cong ty B")
+    expect(results).not.toHaveTextContent("Cong ty A")
+
+    fireEvent.click(screen.getByRole("option", { name: /NCC02/ }))
+
+    expect(supplierInput).toHaveValue("Cong ty B (NCC02)")
+    expect(supplierInput).toHaveAttribute("readonly")
+    expect(
+      screen.queryByRole("listbox", { name: "Kết quả nhà cung cấp" })
+    ).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Xóa nhà cung cấp đã chọn" })
+    )
+    expect(supplierInput).toHaveValue("")
+    expect(supplierInput).not.toHaveAttribute("readonly")
+    expect(
+      screen.getByRole("listbox", { name: "Kết quả nhà cung cấp" })
+    ).toBeTruthy()
+  })
+
   it("only offers warehouses belonging to the selected branch", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(

@@ -166,9 +166,9 @@ async function createRobustaPo(page: Page): Promise<string> {
     label: `${branches.main.name} (${branches.main.code})`,
   })
   await form.getByPlaceholder("Điều khoản giao hàng, chiết khấu...").fill(suppliers.purchaseOrderNote)
-  await form.getByRole("combobox", { name: /^Sản phẩm #1/ }).selectOption({
-    label: `${catalog.products.robusta.name} (${catalog.products.robusta.sku})`,
-  })
+  const productInput = form.getByRole("combobox", { name: /^Sản phẩm #1/ })
+  await productInput.fill(catalog.products.robusta.sku)
+  await form.getByRole("option", { name: new RegExp(catalog.products.robusta.sku) }).click()
   await form.getByRole("spinbutton", { name: /^Số lượng/ }).fill(String(PO_QTY))
   // Selecting the product pre-fills 65% of its retail price; the flow's 150.000 must be typed explicitly.
   await form.getByRole("spinbutton", { name: /^Đơn giá nhập/ }).fill(String(PO_UNIT_COST))
