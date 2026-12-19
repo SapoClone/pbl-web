@@ -95,3 +95,12 @@ export const exportCustomersCsv = async (params: { q?: string; group?: string; t
   (await gatewayClient.get<Blob>(`${API}/customers/export`, { params, responseType: "blob" })).data
 export const getCustomerImportTemplate = async () =>
   (await gatewayClient.get<Blob>(`${API}/customers/import-template`, { responseType: "blob" })).data
+
+export const createCustomerImportJob = async (input: { rows?: Array<{ code?: string; name: string; phone?: string; email?: string; source?: string; note?: string }>; csvContent?: string; conflictPolicy?: "SKIP" | "UPDATE" }) =>
+  (await gatewayClient.post<Record<string, unknown>>(`${API}/customers/import-jobs`, input)).data
+export const getCustomerImportJob = async (id: string) =>
+  (await gatewayClient.get<Record<string, unknown>>(`${API}/customers/import-jobs/${id}`)).data
+export const createCustomerExportJob = async (input: { status?: "ACTIVE" | "INACTIVE" | "ANONYMIZED"; customerGroupId?: string; membershipTierId?: string }) =>
+  (await gatewayClient.post<Record<string, unknown>>(`${API}/customers/export-jobs`, input)).data
+export const getCustomerExportJob = async (id: string) =>
+  (await gatewayClient.get<Record<string, unknown>>(`${API}/customers/export-jobs/${id}`)).data

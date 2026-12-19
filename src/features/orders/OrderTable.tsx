@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   Flag,
+  History,
   MessageCircleMore,
   PackageCheck,
   Printer,
@@ -26,10 +27,20 @@ import {
   completeOrder,
   confirmOrder,
   createOrderReturn,
+  exportOrdersCsv,
   getOrder,
+  getOrderHistory,
+  getOrderPrintData,
+  listShippingProviders,
   packOrder,
+  recordOrderPayment,
+  salesErrorMessage,
   shipOrder,
-  type OrderApiItem
+  type ListOrdersParams,
+  type OrderApi,
+  type OrderApiItem,
+  type OrderHistoryApi,
+  type ShippingProviderApi
 } from "@/api/sales/orders"
 import { ordersQueryOptions } from "@/api/tanstack-query/ordersQueryOptions"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
@@ -104,6 +115,13 @@ const DEFAULT_FASHION_THUMBNAILS = [
   "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=600&q=80",
   "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=600&q=80",
   "https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=600&q=80"
+]
+
+const DEMO_SHIPPING_PROVIDERS: ShippingProviderApi[] = [
+  { id: "demo-ghn", name: "Giao Hàng Nhanh", type: "ghn", status: "active" },
+  { id: "demo-ghtk", name: "Giao Hàng Tiết Kiệm", type: "ghtk", status: "active" },
+  { id: "demo-viettel", name: "Viettel Post", type: "viettel_post", status: "active" },
+  { id: "demo-self", name: "Tự giao hàng", type: "self", status: "active" }
 ]
 
 const DEMO_ITEMS_BY_ORDER: Record<string, EnrichedOrderItem[]> = {
@@ -279,9 +297,11 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   const queryClient = useQueryClient()
   const isDemo = Boolean(useStoreAuth((state) => state.tokens?.isDemo))
   const [queryText, setQueryText] = useState("")
+  const [debouncedQueryText, setDebouncedQueryText] = useState("")
   const [status, setStatus] = useState("all")
   const [channel, setChannel] = useState("all")
   const [sortBy, setSortBy] = useState<"sla" | "newest" | "amount">("sla")
+  const [page, setPage] = useState(1)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
   const [expandedOrders, setExpandedOrders] = useState<Record<string, boolean>>(
     {}
@@ -291,10 +311,15 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   )
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [selected, setSelected] = useState<OrderRow | null>(null)
+  const [selectedDetails, setSelectedDetails] = useState<OrderApi | null>(null)
   const [packingOrder, setPackingOrder] = useState<OrderRow | null>(null)
   const [returnOrder, setReturnOrder] = useState<OrderRow | null>(null)
+  const [paymentOrder, setPaymentOrder] = useState<OrderRow | null>(null)
+  const [paymentMode, setPaymentMode] = useState<"payment" | "refund">("payment")
+  const [historyOrder, setHistoryOrder] = useState<OrderRow | null>(null)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [actionBanner, setActionBanner] = useState("")
+  const [actionError, setActionError] = useState("")
   const [orderOverrides, setOrderOverrides] = useState<
     Record<
       string,
@@ -317,8 +342,32 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     >
   >({})
 
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedQueryText(queryText.trim()), 300)
+    return () => window.clearTimeout(timeout)
+  }, [queryText])
+
+  const queryParams = useMemo<ListOrdersParams>(() => {
+    const params: ListOrdersParams = {
+      page: compact ? 1 : page,
+      limit: compact ? 4 : 25,
+      q: debouncedQueryText || undefined,
+      sort: sortBy === "amount" ? "totalAmount" : "createdAt",
+      order: "desc"
+    }
+    // The orders API expects `channel=pos` or `channel=pos,website`.
+    // Passing an array makes Axios serialize this as `channel[]=pos`, which
+    // the backend DTO does not bind and silently leaves the list unfiltered.
+    if (channel !== "all") params.channel = channel
+    if (status === "processing") params.tab = "processing"
+    if (status === "completed") params.tab = "completed"
+    if (status === "unpaid") params.paymentStatus = ["unpaid"]
+    if (status === "cancelled") params.orderStatus = ["cancelled"]
+    return params
+  }, [channel, compact, debouncedQueryText, page, sortBy, status])
+
   const query = useQuery({
-    ...ordersQueryOptions({ page: 1, limit: compact ? 4 : 100 }),
+    ...ordersQueryOptions(queryParams),
     enabled: !isDemo
   })
 
@@ -327,6 +376,17 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     queryFn: listActiveVariants,
     enabled: !isDemo
   })
+
+  const shippingProvidersQuery = useQuery({
+    queryKey: ["sales-shipping-providers"],
+    queryFn: listShippingProviders,
+    enabled: !isDemo && !compact
+  })
+  const shippingProviders = isDemo
+    ? DEMO_SHIPPING_PROVIDERS
+    : (shippingProvidersQuery.data ?? []).filter(
+        (provider) => provider.status.toLowerCase() === "active"
+      )
 
   const imageBySku = useMemo(() => {
     const map = new Map<string, string>()
@@ -492,7 +552,9 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         exceptionCode: order.exceptionCode ?? null,
         total: `${order.totalAmount.toLocaleString("vi-VN")} ₫`,
         status:
-          override?.status ?? displayStatus(order.status, order.orderStatus),
+          override?.status ?? (order.paymentStatus === "unpaid"
+            ? "Chờ thanh toán"
+            : displayStatus(order.status, order.orderStatus)),
         date: new Date(order.createdAt).toLocaleString("vi-VN"),
         rawCreatedAt: order.createdAt,
         itemCount: order.itemCount || enrichedItems.length,
@@ -512,10 +574,15 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     })
   }, [hydratedDetails, imageBySku, isDemo, orderOverrides, query.data?.data])
 
-  const channels = ["Lazada", "Shopee", "Tại cửa hàng", "Website"]
+  const channels = [
+    { id: "lazada", label: "Lazada" },
+    { id: "shopee", label: "Shopee" },
+    { id: "pos", label: "T\u1ea1i c\u1eeda h\u00e0ng" },
+    { id: "website", label: "Website" }
+  ]
 
   const filtered = useMemo(() => {
-    const base = rows.filter((order) => {
+    const base = isDemo ? rows.filter((order) => {
       const itemSkus = (order.items ?? [])
         .map((i) => `${i.sku} ${i.name}`)
         .join(" ")
@@ -523,11 +590,25 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         `${order.id} ${order.externalOrderCode ?? ""} ${order.customer} ${order.channel} ${itemSkus}`.toLowerCase()
       return (
         text.includes(queryText.toLowerCase()) &&
-        (status === "all" || order.status === status) &&
-        (channel === "all" || order.channel === channel)
+        (status === "all" || (status === "processing" && order.status === displayStatus("", "CONFIRMED")) || (status === "completed" && order.status === displayStatus("", "COMPLETED")) || (status === "cancelled" && order.status === displayStatus("", "CANCELLED")) || (status === "unpaid" && order.paymentMethod?.toLowerCase() === "cod")) &&
+        (channel === "all" ||
+          (channel === "lazada" && order.channel === "Lazada") ||
+          (channel === "shopee" && order.channel === "Shopee") ||
+          (channel === "pos" && order.channel === "T\u1ea1i c\u1eeda h\u00e0ng") ||
+          (channel === "website" && order.channel === "Website"))
       )
-    })
+    }) : rows
 
+    if (!isDemo) {
+      if (sortBy === "sla") {
+        return [...base].sort((a, b) => {
+          const aLzd = a.channel === "Lazada" ? 1 : 0
+          const bLzd = b.channel === "Lazada" ? 1 : 0
+          return bLzd - aLzd || (b.rawCreatedAt ?? "").localeCompare(a.rawCreatedAt ?? "")
+        })
+      }
+      return base
+    }
     if (sortBy === "amount") {
       return [...base].sort((a, b) => {
         const numA = Number(a.total.replace(/[^\d]/g, "")) || 0
@@ -547,16 +628,18 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       if (aLzd !== bLzd) return bLzd - aLzd
       return (b.rawCreatedAt ?? "").localeCompare(a.rawCreatedAt ?? "")
     })
-  }, [channel, queryText, rows, sortBy, status]).slice(
+  }, [channel, isDemo, queryText, rows, sortBy, status]).slice(
     0,
     compact ? 4 : undefined
   )
 
   const handleSelectOrder = async (order: OrderRow) => {
     setSelected(order)
+    setSelectedDetails(null)
     if (!isDemo && order.orderUuid) {
       try {
         const detail = await getOrder(order.orderUuid)
+        setSelectedDetails(detail)
         if (detail.items && detail.items.length > 0) {
           setHydratedDetails((prev) => ({
             ...prev,
@@ -604,21 +687,32 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     ])
   }
 
+  const latestOrderVersion = async (order: OrderRow) => {
+    if (!order.orderUuid) return order.version ?? 1
+    const current = await getOrder(order.orderUuid)
+    return current.version ?? order.version ?? 1
+  }
+
   const handlePackAndShipOrder = async (
     order: OrderRow,
-    carrier: string,
+    provider: ShippingProviderApi,
     tracking: string
   ) => {
+    setActionError("")
     if (!isDemo && order.orderUuid) {
       try {
-        await packOrder(order.orderUuid, order.version ?? 1).catch(() => null)
+        const currentVersion = await latestOrderVersion(order)
+        await packOrder(order.orderUuid, currentVersion)
+        const packedVersion = await latestOrderVersion(order)
         await shipOrder(order.orderUuid, {
-          version: (order.version ?? 1) + 1,
-          trackingCode: tracking || null
-        }).catch(() => null)
+          version: packedVersion,
+          trackingCode: tracking || null,
+          shippingProviderId: provider.id
+        })
         await refreshOrderQueries()
-      } catch {
-        // Optimistic UI update below ensures smooth UX
+      } catch (error) {
+        setActionError(salesErrorMessage(error, "Could not pack or ship this order."))
+        return
       }
     }
     setPrintedLabels((prev) => ({ ...prev, [order.id]: true }))
@@ -628,7 +722,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         ...prev[order.id],
         status: "Đang xử lý",
         fulfillmentStatus: "Đang vận chuyển",
-        carrierCode: carrier,
+        carrierCode: provider.type,
         trackingCode: tracking
       }
     }))
@@ -639,12 +733,14 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   }
 
   const handleCompleteOrder = async (order: OrderRow) => {
+    setActionError("")
     if (!isDemo && order.orderUuid) {
       try {
-        await completeOrder(order.orderUuid, order.version ?? 1)
+        await completeOrder(order.orderUuid, await latestOrderVersion(order))
         await refreshOrderQueries()
-      } catch {
-        // Fallback to local state override
+      } catch (error) {
+        setActionError(salesErrorMessage(error, "Could not complete this order."))
+        return
       }
     }
     setOrderOverrides((prev) => ({
@@ -661,12 +757,14 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   }
 
   const handleConfirmOrder = async (order: OrderRow) => {
+    setActionError("")
     if (!isDemo && order.orderUuid) {
       try {
-        await confirmOrder(order.orderUuid, { version: order.version ?? 1 })
+        await confirmOrder(order.orderUuid, { version: await latestOrderVersion(order) })
         await refreshOrderQueries()
-      } catch {
-        // Fallback to local state override
+      } catch (error) {
+        setActionError(salesErrorMessage(error, "Could not confirm this order."))
+        return
       }
     }
     setOrderOverrides((prev) => ({
@@ -688,15 +786,18 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       "Khách yêu cầu hủy đơn"
     )
     if (reason === null) return
+    setActionError("")
     if (!isDemo && order.orderUuid) {
       try {
+        const version = await latestOrderVersion(order)
         await cancelOrder(order.orderUuid, {
           reason: reason.trim() || undefined,
-          version: order.version ?? 1
+          version
         })
         await refreshOrderQueries()
-      } catch {
-        // Fallback to local state override
+      } catch (error) {
+        setActionError(salesErrorMessage(error, "Could not cancel this order."))
+        return
       }
     }
     setOrderOverrides((prev) => ({
@@ -713,6 +814,19 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   }
 
   const handleExportOrdersCsv = () => {
+    if (!isDemo) {
+      void exportOrdersCsv(queryParams)
+        .then((blob) => {
+          const url = URL.createObjectURL(blob)
+          const link = document.createElement("a")
+          link.href = url
+          link.download = `don-hang-${new Date().toISOString().slice(0, 10)}.csv`
+          link.click()
+          URL.revokeObjectURL(url)
+        })
+        .catch(() => setActionError("Could not export orders. Please try again."))
+      return
+    }
     const header =
       "Mã đơn nội bộ,Mã đơn sàn,Khách hàng,Kênh bán,Thanh toán,Giao vận,Mã vận đơn,Trạng thái,Tổng tiền,Thời gian tạo"
     const csvRows = filtered.map((o) =>
@@ -738,6 +852,44 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     link.download = `don-hang-da-kenh-${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
     URL.revokeObjectURL(url)
+  }
+
+  const handlePrintOrder = async (
+    order: OrderRow,
+    type: "receipt" | "packing_slip"
+  ) => {
+    if (isDemo || !order.orderUuid) {
+      setActionError("Chức năng in chỉ hoạt động với đơn hàng thực tế.")
+      return
+    }
+    const printWindow = window.open("", "_blank", "width=480,height=760")
+    if (!printWindow) {
+      setActionError("Trình duyệt đang chặn cửa sổ in. Hãy cho phép popup rồi thử lại.")
+      return
+    }
+    try {
+      const data = await getOrderPrintData(order.orderUuid, type)
+      const entities: Record<string, string> = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }
+      const esc = (value: unknown) =>
+        String(value ?? "").replace(/[&<>"']/g, (char) => entities[char])
+      const money = (value?: number) => `${Number(value ?? 0).toLocaleString("vi-VN")} ₫`
+      const title = type === "receipt" ? "Hóa đơn" : "Phiếu đóng gói"
+      const lines = data.lines.map((line) => `<tr><td>${esc(line.name)}<small>${esc(line.skuCode)}${line.variantName ? ` · ${esc(line.variantName)}` : ""}</small></td><td>${esc(line.quantity)}</td>${type === "receipt" ? `<td>${money(line.lineTotal)}</td>` : ""}</tr>`).join("")
+      const totals = data.totals ? `<section class="totals"><p><span>Tạm tính</span><b>${money(data.totals.subtotal)}</b></p><p><span>Giảm giá</span><b>-${money(data.totals.discountAmount)}</b></p><p><span>Phí giao hàng</span><b>${money(data.totals.shippingFee)}</b></p><p class="grand"><span>Tổng cộng</span><b>${money(data.totals.totalAmount)}</b></p><p><span>Đã thanh toán</span><b>${money(data.totals.paidAmount)}</b></p><p><span>Còn phải thu</span><b>${money(data.totals.dueAmount)}</b></p></section>` : ""
+      printWindow.document.open()
+      printWindow.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${esc(title)} ${esc(data.code)}</title><style>body{font:14px Arial,sans-serif;color:#111;max-width:420px;margin:24px auto;padding:0 16px}h1{text-align:center;font-size:20px}p{margin:6px 0}.muted,small{color:#666;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{text-align:left;padding:8px 4px;border-bottom:1px solid #ddd}th:last-child,td:last-child{text-align:right}small{display:block;margin-top:3px}.totals{margin-top:14px}.totals p{display:flex;justify-content:space-between}.grand{border-top:1px solid #111;padding-top:8px;font-size:16px}@media print{body{margin:0 auto}}</style></head><body><h1>${esc(data.store.name || data.branch.name || title)}</h1><p class="muted" style="text-align:center">${esc(title)} · ${esc(data.code)}</p><p>Thời gian: ${esc(new Date(data.time).toLocaleString("vi-VN"))}</p><p>Khách hàng: ${esc(data.customer?.name || "Guest")}</p><table><thead><tr><th>Sản phẩm</th><th>SL</th>${type === "receipt" ? "<th>Thành tiền</th>" : ""}</tr></thead><tbody>${lines}</tbody></table>${totals}${data.note ? `<p class="muted">Ghi chú: ${esc(data.note)}</p>` : ""}</body></html>`)
+      printWindow.document.close()
+      window.setTimeout(() => { printWindow.focus(); printWindow.print() }, 250)
+    } catch {
+      printWindow.close()
+      setActionError("Không thể lấy dữ liệu in cho đơn hàng này.")
+    }
   }
 
   if (!isDemo && query.isLoading)
@@ -815,6 +967,12 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className="bg-[#f4f6f9]">
+      {actionError && (
+        <div className="flex items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs font-medium text-red-800">
+          <span className="flex items-center gap-2"><AlertTriangle size={15} className="shrink-0 text-red-600" />{actionError}</span>
+          <button type="button" onClick={() => setActionError("")} className="text-red-700 hover:underline">Dismiss</button>
+        </div>
+      )}
       {actionBanner && (
         <div className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-5 py-2.5 text-xs font-medium text-emerald-800">
           <span className="flex items-center gap-2">
@@ -835,33 +993,21 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)] backdrop-blur-sm lg:flex-row lg:items-center lg:justify-between">
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto scroll-smooth">
           {[
-            { id: "all", label: `Tất cả (${rows.length})` },
-            {
-              id: "Lazada",
-              label: `Lazada (${rows.filter((r) => r.channel === "Lazada").length})`
-            },
-            {
-              id: "Shopee",
-              label: `Shopee (${rows.filter((r) => r.channel === "Shopee").length})`
-            },
-            {
-              id: "Tại cửa hàng",
-              label: `Tại cửa hàng (${rows.filter((r) => r.channel === "Tại cửa hàng").length})`
-            },
-            {
-              id: "Website",
-              label: `Website (${rows.filter((r) => r.channel === "Website").length})`
-            }
+            { id: "all", label: "T\u1ea5t c\u1ea3" },
+            { id: "lazada", label: "Lazada" },
+            { id: "shopee", label: "Shopee" },
+            { id: "pos", label: "T\u1ea1i c\u1eeda h\u00e0ng" },
+            { id: "website", label: "Website" }
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setChannel(tab.id)}
+              onClick={() => { setPage(1); setChannel(tab.id) }}
               className={`whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
                 channel === tab.id
-                  ? tab.id === "Lazada"
+                  ? tab.id === "lazada"
                     ? "shadow-xs bg-[#0f146d] text-white"
-                    : tab.id === "Shopee"
+                    : tab.id === "shopee"
                       ? "shadow-xs bg-[#ee4d2d] text-white"
                       : "bg-gradient-to-r from-[#16866f] to-[#126b58] text-white shadow-[0_2px_10px_rgba(22,134,111,0.25)]"
                   : "bg-slate-100/80 text-slate-600 hover:bg-slate-200/70"
@@ -877,22 +1023,22 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
             <Search size={14} className="text-slate-400" />
             <input
               value={queryText}
-              onChange={(event) => setQueryText(event.target.value)}
-              placeholder="Tìm số đơn, mã sàn, tên KH, SKU..."
+              onChange={(event) => { setPage(1); setQueryText(event.target.value) }}
+              placeholder={"T\u00ecm m\u00e3 \u0111\u01a1n, m\u00e3 s\u00e0n, t\u00ean kh\u00e1ch h\u00e0ng..."}
               className="w-full bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"
             />
           </label>
           <select
             aria-label="Lọc trạng thái đơn hàng"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => { setPage(1); setStatus(event.target.value) }}
             className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-[#16866f]"
           >
             <option value="all">Tất cả trạng thái</option>
-            <option value="Đang xử lý">Chờ xử lý / Đóng gói</option>
-            <option value="Đã giao">Đã giao thành công</option>
-            <option value="Chờ thanh toán">Chờ thanh toán</option>
-            <option value="Đã hủy">Đã hủy</option>
+            <option value="processing">Chờ xử lý / Đóng gói</option>
+            <option value="completed">Đã giao thành công</option>
+            <option value="unpaid">Chờ thanh toán</option>
+            <option value="cancelled">Đã hủy</option>
           </select>
           <select
             aria-label="Lọc kênh bán hàng"
@@ -902,8 +1048,8 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
           >
             <option value="all">Tất cả kênh bán</option>
             {channels.map((item) => (
-              <option key={item} value={item}>
-                {item}
+              <option key={item.id} value={item.id}>
+                {item.label}
               </option>
             ))}
           </select>
@@ -923,9 +1069,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
               onChange={toggleSelectAll}
               className="h-4 w-4 rounded border-slate-300 accent-[#16866f]"
             />
-            <span className="font-semibold text-slate-700">
-              Hiển thị 1 - {filtered.length} trên tổng {rows.length} đơn hàng
-            </span>
+            <span className="font-semibold text-slate-700">{isDemo ? `Hi\u1ec3n th\u1ecb ${filtered.length} \u0111\u01a1n h\u00e0ng` : `Hi\u1ec3n th\u1ecb ${(page - 1) * 25 + (filtered.length ? 1 : 0)} - ${(page - 1) * 25 + filtered.length} tr\u00ean ${query.data?.pagination.totalRecords ?? 0} \u0111\u01a1n h\u00e0ng`}</span>
           </label>
 
           <button
@@ -978,7 +1122,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
           <select
             value={sortBy}
             onChange={(e) =>
-              setSortBy(e.target.value as "sla" | "newest" | "amount")
+              { setPage(1); setSortBy(e.target.value as "sla" | "newest" | "amount") }
             }
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 outline-none"
           >
@@ -1355,10 +1499,32 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         )}
       </div>
 
+      {!isDemo && !compact && (query.data?.pagination.totalPages ?? 1) > 1 && (
+        <div className="flex items-center justify-between border-t border-slate-200 bg-white px-5 py-3 text-xs">
+          <span className="text-slate-500">
+            Trang {query.data?.pagination.currentPage ?? page} / {query.data?.pagination.totalPages}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={page <= 1 || query.isFetching} onClick={() => setPage((current) => Math.max(1, current - 1))}>
+              {"Trang tr\u01b0\u1edbc"}
+            </Button>
+            <Button variant="outline" size="sm" disabled={page >= (query.data?.pagination.totalPages ?? 1) || query.isFetching} onClick={() => setPage((current) => current + 1)}>
+              Trang sau
+            </Button>
+          </div>
+        </div>
+      )}
+
       {selected && (
         <OrderDetails
           order={selected}
-          onClose={() => setSelected(null)}
+          details={selectedDetails}
+          onClose={() => { setSelected(null); setSelectedDetails(null) }}
+          onOpenHistory={() => setHistoryOrder(selected)}
+          onOpenPayment={() => { setPaymentMode("payment"); setPaymentOrder(selected) }}
+          onOpenRefund={() => { setPaymentMode("refund"); setPaymentOrder(selected) }}
+          onPrintReceipt={() => void handlePrintOrder(selected, "receipt")}
+          onPrintPackingSlip={() => void handlePrintOrder(selected, "packing_slip")}
           onOpenPack={() => {
             const target = selected
             setSelected(null)
@@ -1377,12 +1543,44 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         />
       )}
 
+      {historyOrder && (
+        <OrderHistoryModal
+          order={historyOrder}
+          isDemo={isDemo}
+          onClose={() => setHistoryOrder(null)}
+        />
+      )}
+
+      {paymentOrder && (
+        <OrderPaymentModal
+          order={paymentOrder}
+          details={selectedDetails?.id === paymentOrder.orderUuid ? selectedDetails : null}
+          initialMode={paymentMode}
+          isDemo={isDemo}
+          onClose={() => setPaymentOrder(null)}
+          onSuccess={async (message) => {
+            setActionBanner(message)
+            setPaymentOrder(null)
+            if (paymentOrder) await handleSelectOrder(paymentOrder)
+            await refreshOrderQueries()
+          }}
+        />
+      )}
+
       {packingOrder && (
         <LazadaPackAndPrintModal
           order={packingOrder}
+          providers={shippingProviders}
+          providersLoading={!isDemo && shippingProvidersQuery.isLoading}
+          providersError={!isDemo && shippingProvidersQuery.isError}
           onClose={() => setPackingOrder(null)}
-          onConfirmPrint={(carrier, tracking) => {
-            void handlePackAndShipOrder(packingOrder, carrier, tracking)
+          onConfirmPrint={(providerId, tracking) => {
+            const provider = shippingProviders.find((item) => item.id === providerId)
+            if (!provider) {
+              setActionError("Select a valid shipping provider before continuing.")
+              return
+            }
+            void handlePackAndShipOrder(packingOrder, provider, tracking)
           }}
         />
       )}
@@ -1412,26 +1610,36 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
 
 function LazadaPackAndPrintModal({
   order,
+  providers,
+  providersLoading,
+  providersError,
   onClose,
   onConfirmPrint
 }: {
-  order: OrderRow
-  onClose: () => void
-  onConfirmPrint: (carrierCode: string, trackingCode: string) => void
+  order: OrderRow;
+  providers: ShippingProviderApi[];
+  providersLoading: boolean;
+  providersError: boolean;
+  onClose: () => void;
+  onConfirmPrint: (providerId: string, trackingCode: string) => void;
 }) {
-  const [carrierCode, setCarrierCode] = useState(
-    order.carrierCode ||
-      (order.channel === "Lazada"
-        ? "lex_vn"
-        : order.channel === "Shopee"
-          ? "spx"
-          : "ghn")
+  const [providerId, setProviderId] = useState(
+    providers.find((provider) => provider.type === order.carrierCode)?.id ??
+      providers[0]?.id ??
+      ""
   )
   const [trackingCode, setTrackingCode] = useState(
     order.trackingCode ||
       `LEXVN${order.id.replace(/[^\d]/g, "").padStart(9, "8")}`
   )
-  const carrierLabel = formatCarrier3PL(carrierCode, order.channel)
+  const selectedProvider = providers.find((provider) => provider.id === providerId)
+  const carrierLabel = selectedProvider?.name ?? formatCarrier3PL(order.carrierCode, order.channel)
+
+  useEffect(() => {
+    if (!providers.some((provider) => provider.id === providerId)) {
+      setProviderId(providers[0]?.id ?? "")
+    }
+  }, [providerId, providers])
 
   return (
     <div
@@ -1467,16 +1675,16 @@ function LazadaPackAndPrintModal({
             <label className="text-xs font-medium text-slate-600">
               Đơn vị vận chuyển (3PL)
               <select
-                value={carrierCode}
-                onChange={(e) => setCarrierCode(e.target.value)}
+                value={providerId}
+                onChange={(e) => setProviderId(e.target.value)}
                 className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-[#16866f]"
               >
-                <option value="lex_vn">LEX VN (Lazada Express)</option>
-                <option value="ghn">Giao Hàng Nhanh (GHN)</option>
-                <option value="spx">SPX Express</option>
-                <option value="viettel">ViettelPost</option>
-                <option value="jt">J&T Express</option>
+                {providers.map((provider) => (
+                  <option key={provider.id} value={provider.id}>{provider.name}</option>
+                ))}
+                {providersLoading && <option value="" disabled>Loading shipping providers...</option>}
               </select>
+              {providersError && <span className="mt-1 block text-[11px] text-red-600">Could not load shipping providers.</span>}
             </label>
             <label className="text-xs font-medium text-slate-600">
               Mã vận đơn (Tracking Number)
@@ -1562,7 +1770,8 @@ function LazadaPackAndPrintModal({
             </Button>
             <Button
               type="button"
-              onClick={() => onConfirmPrint(carrierCode, trackingCode)}
+              onClick={() => onConfirmPrint(providerId, trackingCode)}
+              disabled={!providerId || providersLoading || providersError}
               className="shadow-xs gap-1.5 rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] text-white transition-all hover:-translate-y-0.5 hover:shadow"
             >
               <Printer size={15} /> Xác nhận Đóng gói & In phiếu
@@ -1607,7 +1816,6 @@ export function OrderReturnModal({
   const [reason, setReason] = useState("Khách đổi size / sản phẩm lỗi")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
-
   const refundTotal = useMemo(
     () =>
       items.reduce(
@@ -1793,15 +2001,196 @@ export function OrderReturnModal({
   )
 }
 
+function OrderHistoryModal({
+  order,
+  isDemo,
+  onClose
+}: {
+  order: OrderRow
+  isDemo: boolean
+  onClose: () => void
+}) {
+  const [history, setHistory] = useState<OrderHistoryApi["data"]>([])
+  const [loading, setLoading] = useState(!isDemo)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (isDemo || !order.orderUuid) {
+      setLoading(false)
+      return
+    }
+    let cancelled = false
+    getOrderHistory(order.orderUuid)
+      .then((result) => { if (!cancelled) setHistory(result.data) })
+      .catch(() => { if (!cancelled) setError("Không thể tải lịch sử đơn hàng.") })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [isDemo, order.orderUuid])
+
+  return (
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true">
+      <section className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl">
+        <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#16866f]">Lịch sử đơn hàng</p>
+            <h2 className="mt-1 font-bold text-slate-900">{order.externalOrderCode || order.id}</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Đóng" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
+        </div>
+        <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto">
+          {loading && <p className="text-sm text-slate-500">Đang tải lịch sử...</p>}
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          {!loading && !error && history.length === 0 && <p className="text-sm text-slate-500">Chưa có lượt thay đổi trạng thái.</p>}
+          {history.map((entry, index) => (
+            <article key={`${entry.at}-${index}`} className="rounded-xl border border-slate-200 p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase text-[#16866f]">{entry.statusType}</p>
+                  <p className="mt-1 text-sm font-medium text-slate-800">{entry.from ? `${entry.from} -> ` : ""}{entry.to}</p>
+                  {entry.note && <p className="mt-1 text-xs text-slate-600">{entry.note}</p>}
+                  {entry.actor && <p className="mt-1 text-[11px] text-slate-400">Người thao tác: {entry.actor}</p>}
+                </div>
+                <time className="shrink-0 text-[11px] text-slate-400">{new Date(entry.at).toLocaleString("vi-VN")}</time>
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="mt-4 flex justify-end"><Button variant="outline" onClick={onClose}>Đóng</Button></div>
+      </section>
+    </div>
+  )
+}
+
+function OrderPaymentModal({
+  order,
+  details,
+  initialMode,
+  isDemo,
+  onClose,
+  onSuccess
+}: {
+  order: OrderRow
+  details: OrderApi | null
+  initialMode: "payment" | "refund"
+  isDemo: boolean
+  onClose: () => void
+  onSuccess: (message: string) => Promise<void>
+}) {
+  const [orderDetails, setOrderDetails] = useState(details)
+  const [mode, setMode] = useState<"payment" | "refund">(initialMode)
+  const [method, setMethod] = useState<"cash" | "transfer" | "card" | "e_wallet">("transfer")
+  const [amount, setAmount] = useState("")
+  const [note, setNote] = useState("")
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  const paymentKey = useRef(crypto.randomUUID())
+
+  useEffect(() => {
+    setOrderDetails(details)
+  }, [details])
+
+  useEffect(() => {
+    if (orderDetails || isDemo || !order.orderUuid) return
+    let cancelled = false
+    getOrder(order.orderUuid).then((result) => {
+      if (!cancelled) setOrderDetails(result)
+    }).catch(() => {
+      if (!cancelled) setError("Không thể tải thông tin thanh toán của đơn.")
+    })
+    return () => { cancelled = true }
+  }, [isDemo, order.orderUuid, orderDetails])
+
+  const due = orderDetails?.dueAmount ?? 0
+  const paid = orderDetails?.paidAmount ?? 0
+  const maxAmount = mode === "payment" ? due : paid
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setError("")
+    const value = Number(amount)
+    if (isDemo || !order.orderUuid) {
+      setError("Ghi nhận thanh toán chỉ dùng được với đơn hàng thực tế.")
+      return
+    }
+    if (!Number.isSafeInteger(value) || value <= 0 || value > maxAmount) {
+      setError(`Số tiền phải từ 1 đến ${maxAmount.toLocaleString("vi-VN")} ₫.`)
+      return
+    }
+    setPending(true)
+    try {
+      await recordOrderPayment(order.orderUuid, {
+        method,
+        amount: mode === "refund" ? -value : value,
+        note: note.trim() || undefined
+      }, paymentKey.current)
+      await onSuccess(mode === "refund" ? "Đã ghi nhận hoàn tiền cho đơn hàng." : "Đã ghi nhận thanh toán cho đơn hàng.")
+    } catch (paymentError) {
+      const message = (paymentError as { response?: { data?: { message?: unknown } } })?.response?.data?.message
+      setError(typeof message === "string" ? message : "Không thể ghi nhận giao dịch. Vui lòng thử lại.")
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true">
+      <form onSubmit={submit} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+        <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-[#16866f]">Thanh toán đơn hàng</p><h2 className="mt-1 font-bold text-slate-900">{order.externalOrderCode || order.id}</h2></div>
+          <button type="button" onClick={onClose} aria-label="Đóng" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-xs">
+          <p>Còn phải thu <b className="block text-sm text-slate-900">{due.toLocaleString("vi-VN")} ₫</b></p>
+          <p>Đã thanh toán <b className="block text-sm text-slate-900">{paid.toLocaleString("vi-VN")} ₫</b></p>
+        </div>
+        <div className="mt-4 flex rounded-xl bg-slate-100 p-1 text-xs">
+          <button type="button" onClick={() => { setMode("payment"); setAmount(""); paymentKey.current = crypto.randomUUID() }} className={`flex-1 rounded-lg px-3 py-2 font-semibold ${mode === "payment" ? "bg-white text-[#16866f] shadow-sm" : "text-slate-500"}`}>Ghi nhận thu</button>
+          <button type="button" onClick={() => { setMode("refund"); setAmount(""); paymentKey.current = crypto.randomUUID() }} className={`flex-1 rounded-lg px-3 py-2 font-semibold ${mode === "refund" ? "bg-white text-amber-700 shadow-sm" : "text-slate-500"}`}>Ghi nhận hoàn</button>
+        </div>
+        <label className="mt-4 block text-xs font-medium text-slate-600">Số tiền (VND)
+          <input required type="number" min={1} max={maxAmount} step={1} value={amount} onChange={(event) => { setAmount(event.target.value); paymentKey.current = crypto.randomUUID() }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-[#16866f]" />
+        </label>
+        <label className="mt-3 block text-xs font-medium text-slate-600">Phương thức
+          <select value={method} onChange={(event) => { setMethod(event.target.value as typeof method); paymentKey.current = crypto.randomUUID() }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#16866f]">
+            <option value="transfer">Chuyển khoản</option><option value="cash">Tiền mặt</option><option value="card">Thẻ</option><option value="e_wallet">Ví điện tử</option>
+          </select>
+        </label>
+        <label className="mt-3 block text-xs font-medium text-slate-600">Ghi chú (không bắt buộc)
+          <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={255} className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-[#16866f]" />
+        </label>
+        {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
+        <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <Button type="button" variant="outline" onClick={onClose}>Hủy</Button>
+          <Button type="submit" disabled={pending || !orderDetails || maxAmount <= 0} className="bg-[#16866f] text-white hover:bg-[#126b58]">
+            {pending ? "Đang lưu..." : mode === "refund" ? "Xác nhận hoàn tiền" : "Ghi nhận thanh toán"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 function OrderDetails({
   order,
+  details,
   onClose,
+  onOpenHistory,
+  onOpenPayment,
+  onOpenRefund,
+  onPrintReceipt,
+  onPrintPackingSlip,
   onOpenPack,
   onOpenReturn,
   onComplete
 }: {
   order: OrderRow
+  details: OrderApi | null
   onClose: () => void
+  onOpenHistory: () => void
+  onOpenPayment: () => void
+  onOpenRefund: () => void
+  onPrintReceipt: () => void
+  onPrintPackingSlip: () => void
   onOpenPack: () => void
   onOpenReturn: () => void
   onComplete: () => void
@@ -1917,8 +2306,41 @@ function OrderDetails({
           </div>
         )}
 
+        {details && (
+          <section className="mt-4 rounded-xl border border-slate-200 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-slate-600">
+                <span>Thanh toán: <b className="text-slate-900">{details.paymentStatus ?? "—"}</b></span>
+                <span className="ml-3">Đã thu: <b>{(details.paidAmount ?? 0).toLocaleString("vi-VN")} ₫</b></span>
+                <span className="ml-3">Còn lại: <b>{(details.dueAmount ?? 0).toLocaleString("vi-VN")} ₫</b></span>
+              </div>
+              <button type="button" onClick={onOpenHistory} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                <History size={13} /> Lịch sử
+              </button>
+            </div>
+            {(details.payments?.length ?? 0) > 0 && (
+              <div className="mt-3 space-y-1 border-t border-slate-100 pt-2">
+                {details.payments?.map((payment) => (
+                  <div key={payment.id} className="flex justify-between gap-3 text-xs text-slate-600">
+                    <span>{payment.method} · {new Date(payment.paidAt).toLocaleString("vi-VN")}</span>
+                    <b className={payment.amount < 0 ? "text-amber-700" : "text-slate-800"}>{payment.amount.toLocaleString("vi-VN")} ₫</b>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
           <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={onPrintReceipt} className="gap-1.5 rounded-xl">{"In h\u00f3a \u0111\u01a1n"}</Button>
+            <Button type="button" variant="outline" size="sm" onClick={onPrintPackingSlip} className="gap-1.5 rounded-xl">{"In phi\u1ebfu \u0111\u00f3ng g\u00f3i"}</Button>
+            {details && (details.dueAmount ?? 0) > 0 && (
+              <Button type="button" variant="outline" size="sm" onClick={onOpenPayment} className="gap-1.5 rounded-xl text-[#16866f]">{"Ghi nh\u1eadn thanh to\u00e1n"}</Button>
+            )}
+            {details && (details.paidAmount ?? 0) > 0 && (
+              <Button type="button" variant="outline" size="sm" onClick={onOpenRefund} className="gap-1.5 rounded-xl text-amber-700">{"Ho\u00e0n ti\u1ec1n"}</Button>
+            )}
             <Button
               type="button"
               variant="outline"

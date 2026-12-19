@@ -3,6 +3,7 @@ import {
   BarChart3,
   ClipboardList,
   LayoutDashboard,
+  Landmark,
   Monitor,
   Package,
   Share2,
@@ -24,6 +25,7 @@ export type NavigationItem = {
 }
 
 export const navigation: NavigationItem[] = [
+  { label: "Tài chính & đối soát", icon: Landmark, to: "/finance", permission: "finance.view" },
   { label: "Tổng quan", icon: LayoutDashboard, to: "/", permission: "dashboard.view" },
   {
     label: "Sản phẩm",
@@ -56,7 +58,8 @@ export const navigation: NavigationItem[] = [
       { label: "Ghép SKU", tab: "sku-mappings" },
       { label: "Tác vụ đồng bộ", tab: "sync-jobs" },
       { label: "Xung đột", tab: "conflicts" },
-      { label: "Đối soát", tab: "reconciliation" }
+      { label: "Đối soát", tab: "reconciliation" },
+      { label: "Kênh bán & quầy POS", tab: "references" }
     ]
   },
   {

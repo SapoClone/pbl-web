@@ -52,8 +52,10 @@ import {
   getSalesByChannelReport,
   getSalesByProductReport,
   getSlowMovingInventoryReport,
+  type BranchProfitabilityItem,
   type ProductSalesReportItem
 } from "@/api/insight/reports"
+import { AdvancedReportsPanel } from "./AdvancedReportsPanel"
 import { listWarehouses } from "@/api/inventory/warehouses"
 import { listBranches } from "@/api/platform/branches"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
@@ -74,6 +76,7 @@ export type OmnichannelReportTab =
   | "products"
   | "inventory"
   | "finance"
+  | "advanced"
 
 type DatePreset = "7d" | "30d" | "month" | "custom"
 type ProductReportMode = "top" | "slow"
@@ -136,6 +139,7 @@ function readInitialReportTab(propTab?: string | null): OmnichannelReportTab {
     candidate === "products" ||
     candidate === "inventory" ||
     candidate === "finance"
+    || candidate === "advanced"
   ) {
     return candidate
   }
@@ -176,6 +180,7 @@ export function ReportsPage({
       requestedTab === "products" ||
       requestedTab === "inventory" ||
       requestedTab === "finance"
+      || requestedTab === "advanced"
     ) {
       setTab(requestedTab)
     }
@@ -353,6 +358,20 @@ export function ReportsPage({
     !isDemo && (valuationQuery.isLoading || movementsQuery.isLoading)
   const financeLoading = !isDemo && grossProfitQuery.isLoading
 
+  const activeReportQueries =
+    tab === "channels"
+      ? [channelQuery, trendQuery]
+      : tab === "products"
+        ? [productMode === "slow" ? slowMovingQuery : productSalesQuery]
+        : tab === "inventory"
+          ? [valuationQuery, movementsQuery]
+          : tab === "finance"
+            ? [grossProfitQuery, trendQuery]
+            : []
+  const activeReportErrors = isDemo
+    ? []
+    : activeReportQueries.filter((query) => query.isError)
+
   const trendSeries = useMemo(() => {
     const raw = isDemo ? demoTrend : (trendQuery.data ?? [])
     return raw.map((pt) => {
@@ -482,6 +501,21 @@ export function ReportsPage({
             branchNameMap.get(b.branchId) ||
             `Chi nhánh ${String(b.branchId).slice(0, 8)}`
         }))
+      }
+    }
+
+    if (!isDemo) {
+      return {
+        grossSalesRevenue: 0,
+        discountTotal: 0,
+        returnsAmount: 0,
+        netSalesRevenue: 0,
+        netCogsAmount: 0,
+        grossProfit: 0,
+        grossMarginPct: 0,
+        isProfitProvisional: false,
+        pendingCostLinesCount: 0,
+        branches: [] as Array<BranchProfitabilityItem & { branchLabel: string }>
       }
     }
 
@@ -766,10 +800,34 @@ export function ReportsPage({
               label: "Tài chính & Lợi nhuận gộp",
               icon: Coins,
               badge: tab === "finance" && !financeLoading ? `${financeData.grossMarginPct}%` : undefined
+            },
+            {
+              value: "advanced",
+              label: "Báo cáo mở rộng",
+              icon: TrendingUp
             }
           ]}
         />
       </div>
+
+      {activeReportErrors.length > 0 && tab !== "finance" ? (
+        <section role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4">
+          <h2 className="text-sm font-semibold text-rose-800">Không tải được dữ liệu báo cáo</h2>
+          <p className="mt-1 text-sm text-rose-700">
+            {activeReportErrors[0].error instanceof Error
+              ? activeReportErrors[0].error.message
+              : "API báo cáo không phản hồi thành công."}
+          </p>
+          <Button
+            className="mt-3"
+            size="sm"
+            variant="outline"
+            onClick={() => void Promise.all(activeReportQueries.map((query) => query.refetch()))}
+          >
+            Thử tải lại
+          </Button>
+        </section>
+      ) : null}
 
       {/* ============================================================ */}
       {/* TAB 1: BÁO CÁO BÁN HÀNG THEO KÊNH                            */}
@@ -1562,6 +1620,18 @@ export function ReportsPage({
       {/* ============================================================ */}
       {tab === "finance" && financeLoading ? (
         <ReportSkeleton />
+      ) : tab === "finance" && !isDemo && grossProfitQuery.isError ? (
+        <section className="rounded-xl border border-rose-200 bg-rose-50 p-5">
+          <h2 className="text-sm font-semibold text-rose-800">Không tải được báo cáo tài chính</h2>
+          <p className="mt-1 text-sm text-rose-700">
+            {grossProfitQuery.error instanceof Error
+              ? grossProfitQuery.error.message
+              : "API báo cáo không phản hồi thành công."}
+          </p>
+          <Button className="mt-3" variant="outline" onClick={() => void grossProfitQuery.refetch()}>
+            Thử tải lại
+          </Button>
+        </section>
       ) : tab === "finance" ? (
         <div className="space-y-6">
           {/* P&L Waterfall Strip */}
@@ -1625,6 +1695,18 @@ export function ReportsPage({
                 </span>
               ) : null}
             </div>
+
+            {!isDemo && trendQuery.isError ? (
+              <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+                Không tải được dữ liệu biểu đồ: {trendQuery.error instanceof Error ? trendQuery.error.message : "API báo cáo không phản hồi thành công."}
+                <Button className="ml-2" size="sm" variant="outline" onClick={() => void trendQuery.refetch()}>Thử lại</Button>
+              </div>
+            ) : null}
+            {!isDemo && !trendQuery.isLoading && !trendQuery.isError && trendSeries.every((point) => point.orderCount === 0 && point.netSalesRevenue === 0 && point.grossProfit === 0) ? (
+              <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+                API đã phản hồi nhưng không có giao dịch trong khoảng ngày đã chọn.
+              </p>
+            ) : null}
 
             <div className="mt-4 h-[310px] w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -1746,6 +1828,8 @@ export function ReportsPage({
             </div>
           </section>
         </div>
+      ) : tab === "advanced" ? (
+        <AdvancedReportsPanel />
       ) : null}
     </main>
   )

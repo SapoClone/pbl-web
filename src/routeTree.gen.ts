@@ -13,6 +13,7 @@ import { Route as OnboardingTenantImport } from './routes/onboarding-tenant'
 import { Route as LoginImport } from './routes/login'
 import { Route as InventoryImport } from './routes/inventory'
 import { Route as ForgotPasswordImport } from './routes/forgot-password'
+import { Route as FinanceImport } from './routes/finance'
 import { Route as CustomersImport } from './routes/customers'
 import { Route as ChannelsImport } from './routes/channels'
 import { Route as IndexImport } from './routes'
@@ -89,6 +90,11 @@ const ForgotPasswordRoute = ForgotPasswordImport.update({
   getParentRoute: () => rootRoute,
 } as any)
 
+const FinanceRoute = FinanceImport.update({
+  path: '/finance',
+  getParentRoute: () => rootRoute,
+} as any)
+
 const CustomersRoute = CustomersImport.update({
   path: '/customers',
   getParentRoute: () => rootRoute,
@@ -129,6 +135,10 @@ declare module '@tanstack/react-router' {
     }
     '/forgot-password': {
       preLoaderRoute: typeof ForgotPasswordImport
+      parentRoute: typeof rootRoute
+    }
+    '/finance': {
+      preLoaderRoute: typeof FinanceImport
       parentRoute: typeof rootRoute
     }
     '/inventory': {
@@ -198,6 +208,7 @@ export const routeTree = rootRoute.addChildren([
   ChannelsRoute,
   CustomersRoute,
   ForgotPasswordRoute,
+  FinanceRoute,
   InventoryRoute,
   LoginRoute,
   OnboardingTenantRoute,

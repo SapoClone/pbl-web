@@ -14,6 +14,7 @@ import { DashboardHeader } from "@/shared/dashboard/DashboardHeader"
 import { orders } from "@/shared/dashboard/dashboard.mock"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { OrderTable } from "./OrderTable"
+import { OrderOperationsPanel } from "./OrderOperationsPanel"
 
 export function OrdersPage() {
   const isDemo = Boolean(useStoreAuth((state) => state.tokens?.isDemo))
@@ -119,6 +120,7 @@ export function OrdersPage() {
       <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-[0_4px_24px_-4px_rgba(20,50,45,0.04),0_16px_40px_-12px_rgba(20,50,45,0.06)] backdrop-blur-sm">
         <OrderTable />
       </section>
+      <OrderOperationsPanel />
     </main>
   )
 }
