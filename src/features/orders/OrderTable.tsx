@@ -49,6 +49,15 @@ import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { orders as demoOrders } from "@/shared/dashboard/dashboard.mock"
 import type { Order } from "@/shared/dashboard/dashboard.types"
 import { Button } from "@/components/ui/button"
+import {
+  OrderStepper,
+  STEP_LABEL,
+  canDoAction,
+  nextActionOf,
+  stepOfOrder,
+  type OrderAction,
+  type OrderStep
+} from "./orderSteps"
 
 type EnrichedOrderItem = {
   id?: string
@@ -71,12 +80,11 @@ type OrderRow = Order & {
   trackingCode?: string
   shippingMethod?: string
   items?: EnrichedOrderItem[]
-  allowedActions?: string[]
+  step: OrderStep
 }
 
-/** The server lists the steps an order allows; with no list (demo data) every step stays available */
-const canDo = (order: OrderRow, action: string) =>
-  !order.allowedActions || order.allowedActions.includes(action)
+const canDo = (order: OrderRow, action: OrderAction) =>
+  canDoAction(order.step, action)
 
 const SKU_FALLBACK_IMAGES: Record<string, string> = {
   "POLO-CM-DEN-M":
@@ -183,6 +191,14 @@ const DEMO_ITEMS_BY_ORDER: Record<string, EnrichedOrderItem[]> = {
       imageUrl: SKU_FALLBACK_IMAGES["DAM-RT-BE-S"]
     }
   ]
+}
+
+const demoStepOf = (order: Order): OrderStep => {
+  if (order.status === "Đã hủy") return "cancelled"
+  if (order.status === "Đã giao") return "delivered"
+  if (order.fulfillmentStatus === "Đang vận chuyển") return "shipping"
+  if (order.fulfillmentStatus === "Đóng gói lại") return "packing"
+  return "confirmed"
 }
 
 const channelBadgeClass: Record<string, string> = {
@@ -354,7 +370,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       Partial<
         Pick<
           OrderRow,
-          "status" | "fulfillmentStatus" | "carrierCode" | "trackingCode"
+          "status" | "fulfillmentStatus" | "carrierCode" | "trackingCode" | "step"
         >
       >
     >
@@ -483,6 +499,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         return {
           ...o,
           ...override,
+          step: override?.step ?? demoStepOf(o),
           itemCount: DEMO_ITEMS_BY_ORDER[o.id]?.length ?? 1,
           carrierCode:
             override?.carrierCode ??
@@ -564,7 +581,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       return {
         orderUuid: order.id,
         version: order.version ?? 1,
-        allowedActions: order.allowedActions,
+        step: override?.step ?? stepOfOrder(order.orderStatus ?? order.status, order.fulfillmentStatus),
         id: order.code,
         externalOrderCode: order.externalOrderCode ?? null,
         customer:
@@ -722,7 +739,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     return current.version ?? order.version ?? 1
   }
 
-  const handlePackAndShipOrder = async (
+  const handlePackAndShipOrderAction = async (
     order: OrderRow,
     provider: ShippingProviderApi,
     tracking: string
@@ -751,6 +768,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         ...prev[order.id],
         status: "Đang xử lý",
         fulfillmentStatus: "Đang vận chuyển",
+        step: "shipping",
         carrierCode: provider.type,
         trackingCode: tracking
       }
@@ -761,7 +779,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     setPackingOrder(null)
   }
 
-  const handleCompleteOrder = async (order: OrderRow) => {
+  const handleCompleteOrderAction = async (order: OrderRow) => {
     setActionError("")
     if (!isDemo && order.orderUuid) {
       try {
@@ -777,7 +795,8 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       [order.id]: {
         ...prev[order.id],
         status: "Đã giao",
-        fulfillmentStatus: "Đã giao hàng"
+        fulfillmentStatus: "Đã giao hàng",
+        step: "delivered"
       }
     }))
     setActionBanner(
@@ -785,7 +804,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     )
   }
 
-  const handleConfirmOrder = async (order: OrderRow) => {
+  const handleConfirmOrderAction = async (order: OrderRow) => {
     setActionError("")
     if (!isDemo && order.orderUuid) {
       try {
@@ -801,7 +820,8 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       [order.id]: {
         ...prev[order.id],
         status: "Đang xử lý",
-        fulfillmentStatus: "Đóng gói lại"
+        fulfillmentStatus: "Chờ xử lý",
+        step: "confirmed"
       }
     }))
     setActionBanner(
@@ -809,7 +829,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     )
   }
 
-  const handleCancelOrder = async (order: OrderRow) => {
+  const handleCancelOrderAction = async (order: OrderRow) => {
     const reason = window.prompt(
       `Nhập lý do hủy đơn hàng ${order.externalOrderCode || order.id}:`,
       "Khách yêu cầu hủy đơn"
@@ -834,13 +854,31 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       [order.id]: {
         ...prev[order.id],
         status: "Đã hủy",
-        fulfillmentStatus: "Đã hủy"
+        fulfillmentStatus: "Đã hủy",
+        step: "cancelled"
       }
     }))
     setActionBanner(
       `Đã hủy đơn ${order.externalOrderCode || order.id} và giải phóng tồn kho giữ chỗ.`
     )
   }
+
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
+  const withBusy =
+    <A extends unknown[]>(fn: (order: OrderRow, ...args: A) => Promise<void>) =>
+    async (order: OrderRow, ...args: A) => {
+      if (busyOrderId) return
+      setBusyOrderId(order.id)
+      try {
+        await fn(order, ...args)
+      } finally {
+        setBusyOrderId(null)
+      }
+    }
+  const handlePackAndShipOrder = withBusy(handlePackAndShipOrderAction)
+  const handleCompleteOrder = withBusy(handleCompleteOrderAction)
+  const handleConfirmOrder = withBusy(handleConfirmOrderAction)
+  const handleCancelOrder = withBusy(handleCancelOrderAction)
 
   const handleExportOrdersCsv = () => {
     if (!isDemo) {
@@ -1355,7 +1393,10 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
                 {/* Column 4: Trạng thái */}
                 <div className="col-span-6 sm:col-span-3 lg:col-span-2">
                   <div className="text-xs font-bold text-slate-900">
-                    {order.fulfillmentStatus || order.status}
+                    {STEP_LABEL[order.step]}
+                  </div>
+                  <div className="mt-1.5">
+                    <OrderStepper step={order.step} compact />
                   </div>
 
                   {order.exceptionCode ? (
@@ -1396,27 +1437,37 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
 
                 {/* Column 5: Thao tác */}
                 <div className="relative col-span-6 flex flex-col items-end gap-2 sm:col-span-3 lg:col-span-1">
-                  {(canDo(order, "pack") || canDo(order, "ship")) ? (
-                    <button
-                      type="button"
-                      onClick={() => setPackingOrder(order)}
-                      className="shadow-xs w-full max-w-[122px] rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] px-3 py-1.5 text-center text-xs font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow active:scale-95"
-                    >
-                      {canDo(order, "pack") ? "Đóng gói & In" : "Giao đi & In"}
-                    </button>
-                  ) : canDo(order, "confirm") ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleConfirmOrder(order)}
-                      className="shadow-xs w-full max-w-[122px] rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] px-3 py-1.5 text-center text-xs font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow active:scale-95"
-                    >
-                      Xác nhận đơn
-                    </button>
-                  ) : null}
+                  {(() => {
+                    const next = nextActionOf(order.step)
+                    const busy = busyOrderId === order.id
+                    if (!next) {
+                      return (
+                        <span className="w-full max-w-[122px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-center text-xs font-semibold text-slate-500">
+                          {STEP_LABEL[order.step]}
+                        </span>
+                      )
+                    }
+                    return (
+                      <button
+                        type="button"
+                        disabled={busyOrderId !== null}
+                        aria-busy={busy}
+                        onClick={() => {
+                          if (next.action === "confirm") void handleConfirmOrder(order)
+                          else if (next.action === "complete") void handleCompleteOrder(order)
+                          else setPackingOrder(order)
+                        }}
+                        className="shadow-xs w-full max-w-[122px] rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] px-3 py-1.5 text-center text-xs font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+                      >
+                        {busy ? "Đang xử lý…" : next.label}
+                      </button>
+                    )
+                  })()}
 
                   <div className="relative w-full max-w-[122px]">
                     <button
                       type="button"
+                      disabled={busyOrderId === order.id}
                       onClick={(event) => {
                         const rect = event.currentTarget.getBoundingClientRect()
                         setMenuPos({
@@ -1572,6 +1623,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
             setSelected(null)
             setReturnOrder(target)
           }}
+          busy={busyOrderId !== null}
           onConfirm={() => {
             const target = selected
             setSelected(null)
@@ -1615,6 +1667,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
           providers={shippingProviders}
           providersLoading={!isDemo && shippingProvidersQuery.isLoading}
           providersError={!isDemo && shippingProvidersQuery.isError}
+          busy={busyOrderId === packingOrder.id}
           onClose={() => setPackingOrder(null)}
           onConfirmPrint={(providerId, tracking) => {
             const provider = shippingProviders.find((item) => item.id === providerId)
@@ -1637,7 +1690,8 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
               ...prev,
               [returnOrder.id]: {
                 ...prev[returnOrder.id],
-                fulfillmentStatus: "Đã hoàn trả"
+                fulfillmentStatus: "Đã hoàn trả",
+                step: "returned"
               }
             }))
             setActionBanner(summaryText)
@@ -1658,6 +1712,7 @@ function LazadaPackAndPrintModal({
   providers,
   providersLoading,
   providersError,
+  busy,
   onClose,
   onConfirmPrint
 }: {
@@ -1665,6 +1720,7 @@ function LazadaPackAndPrintModal({
   providers: ShippingProviderApi[];
   providersLoading: boolean;
   providersError: boolean;
+  busy: boolean;
   onClose: () => void;
   onConfirmPrint: (providerId: string, trackingCode: string) => void;
 }) {
@@ -1816,10 +1872,10 @@ function LazadaPackAndPrintModal({
             <Button
               type="button"
               onClick={() => onConfirmPrint(providerId, trackingCode)}
-              disabled={!providerId || providersLoading || providersError}
+              disabled={!providerId || providersLoading || providersError || busy}
               className="shadow-xs gap-1.5 rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] text-white transition-all hover:-translate-y-0.5 hover:shadow"
             >
-              <Printer size={15} /> Xác nhận Đóng gói & In phiếu
+              <Printer size={15} /> {busy ? "Đang xử lý…" : canDo(order, "pack") ? "Xác nhận Đóng gói & In phiếu" : "Xác nhận Giao đi & In phiếu"}
             </Button>
           </div>
         </div>
@@ -2227,7 +2283,8 @@ function OrderDetails({
   onOpenPack,
   onConfirm,
   onOpenReturn,
-  onComplete
+  onComplete,
+  busy
 }: {
   order: OrderRow
   details: OrderApi | null
@@ -2241,6 +2298,7 @@ function OrderDetails({
   onConfirm: () => void
   onOpenReturn: () => void
   onComplete: () => void
+  busy: boolean
 }) {
   return (
     <div
@@ -2290,9 +2348,10 @@ function OrderDetails({
           </div>
           <div>
             <span className="text-xs text-slate-400">Trạng thái</span>
-            <p className="font-semibold text-slate-800">
-              {order.fulfillmentStatus} · {order.status}
-            </p>
+            <p className="font-semibold text-slate-800">{STEP_LABEL[order.step]}</p>
+            <div className="mt-2">
+              <OrderStepper step={order.step} />
+            </div>
           </div>
           <div>
             <span className="text-xs text-slate-400">Thanh toán</span>
@@ -2394,6 +2453,7 @@ function OrderDetails({
                 variant="outline"
                 size="sm"
                 onClick={onConfirm}
+                disabled={busy}
                 className="gap-1.5 rounded-xl text-[#16866f]"
               >
                 <PackageCheck size={14} /> Xác nhận đơn
@@ -2405,6 +2465,7 @@ function OrderDetails({
                 variant="outline"
                 size="sm"
                 onClick={onOpenPack}
+                disabled={busy}
                 className="gap-1.5 rounded-xl"
               >
                 <Printer size={14} /> {canDo(order, "pack") ? "Đóng gói & In AWB" : "Giao đi & In AWB"}
@@ -2416,6 +2477,7 @@ function OrderDetails({
                 variant="outline"
                 size="sm"
                 onClick={onComplete}
+                disabled={busy}
                 className="gap-1.5 rounded-xl text-emerald-700"
               >
                 <CheckCircle2 size={14} /> Đã giao thành công
@@ -2427,6 +2489,7 @@ function OrderDetails({
                 variant="outline"
                 size="sm"
                 onClick={onOpenReturn}
+                disabled={busy}
                 className="gap-1.5 rounded-xl text-amber-700"
               >
                 <RotateCcw size={14} /> Đổi trả / Hoàn tiền

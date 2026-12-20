@@ -27,13 +27,18 @@ vi.mock("@/api/catalog/variants", () => ({
 
 import { OrderTable } from "./OrderTable"
 
-const apiOrder = (code: string, allowedActions: string[]) => ({
+const apiOrder = (
+  code: string,
+  orderStatus: string,
+  fulfillmentStatus = "unfulfilled"
+) => ({
   id: `uuid-${code}`,
   code,
   branchId: "b1",
   version: 1,
   status: "confirmed",
-  orderStatus: "PENDING",
+  orderStatus,
+  fulfillmentStatus,
   paymentMethod: "cod",
   customerName: "An",
   totalAmount: 100000,
@@ -41,8 +46,7 @@ const apiOrder = (code: string, allowedActions: string[]) => ({
   createdBy: "u",
   createdAt: "2026-11-17T02:15:00.000Z",
   items: [],
-  channel: { type: "marketplace", name: "Lazada" },
-  allowedActions
+  channel: { type: "marketplace", name: "Lazada" }
 })
 
 const renderTable = (orders: ReturnType<typeof apiOrder>[]) => {
@@ -63,7 +67,10 @@ const renderTable = (orders: ReturnType<typeof apiOrder>[]) => {
   )
 }
 
-describe("order row actions follow the steps the server allows", () => {
+const rowOf = async (code: string) =>
+  (await screen.findByText(code)).closest("article") as HTMLElement
+
+describe("order rows show the step and only the next action", () => {
   beforeEach(() => {
     useStoreAuth.setState({
       tokens: {
@@ -82,42 +89,64 @@ describe("order row actions follow the steps the server allows", () => {
     useStoreAuth.setState({ tokens: null })
   })
 
-  it("offers 'Xác nhận đơn', not packing, on a pending order", async () => {
-    renderTable([apiOrder("DH000022", ["confirm", "cancel"])])
-    const row = (await screen.findByText("DH000022")).closest(
-      "article"
-    ) as HTMLElement
+  it("offers one button per step: confirm, pack, ship, deliver, then none", async () => {
+    renderTable([
+      apiOrder("DH000001", "new"),
+      apiOrder("DH000002", "confirmed"),
+      apiOrder("DH000003", "confirmed", "packing"),
+      apiOrder("DH000004", "confirmed", "shipping"),
+      apiOrder("DH000005", "completed", "delivered"),
+      apiOrder("DH000006", "cancelled")
+    ])
     expect(
-      within(row).getByRole("button", { name: "Xác nhận đơn" })
+      within(await rowOf("DH000001")).getByRole("button", {
+        name: "Xác nhận đơn"
+      })
     ).toBeTruthy()
     expect(
-      within(row).queryByRole("button", { name: /Đóng gói & In/ })
+      within(await rowOf("DH000002")).getByRole("button", {
+        name: "Đóng gói & In"
+      })
+    ).toBeTruthy()
+    expect(
+      within(await rowOf("DH000003")).getByRole("button", {
+        name: "Giao đi & In"
+      })
+    ).toBeTruthy()
+    expect(
+      within(await rowOf("DH000004")).getByRole("button", {
+        name: "Xác nhận đã giao"
+      })
+    ).toBeTruthy()
+    const delivered = await rowOf("DH000005")
+    expect(
+      within(delivered).queryByRole("button", {
+        name: /Đóng gói|Giao đi|Xác nhận/
+      })
+    ).toBeNull()
+    expect(
+      within(delivered).getAllByText("Đã giao thành công").length
+    ).toBeGreaterThan(0)
+    expect(
+      within(await rowOf("DH000006")).queryByRole("button", {
+        name: /Đóng gói|Giao đi|Xác nhận/
+      })
     ).toBeNull()
   })
 
-  it("offers packing on a confirmed order and 'Giao đi' on a packed one", async () => {
-    renderTable([
-      apiOrder("DH000001", ["pack", "cancel"]),
-      apiOrder("DH000002", ["ship", "cancel"])
-    ])
-    const confirmed = (await screen.findByText("DH000001")).closest(
-      "article"
-    ) as HTMLElement
-    const packed = screen
-      .getByText("DH000002")
-      .closest("article") as HTMLElement
-    expect(
-      within(confirmed).getByRole("button", { name: "Đóng gói & In" })
-    ).toBeTruthy()
-    expect(
-      within(packed).getByRole("button", { name: "Giao đi & In" })
-    ).toBeTruthy()
+  it("marks the finished steps and the current one in the stepper", async () => {
+    renderTable([apiOrder("DH000003", "confirmed", "packing")])
+    const stepper = within(await rowOf("DH000003")).getByRole("list", {
+      name: /Đã đóng gói, chờ giao đi/
+    })
+    const items = within(stepper).getAllByRole("listitem")
+    expect(items).toHaveLength(4)
+    expect(items[2].getAttribute("aria-current")).toBe("step")
+    expect(items[0].getAttribute("aria-current")).toBeNull()
   })
 
-  it("renders the 'Thêm lựa chọn' menu outside the clipped section and lists only allowed steps", async () => {
-    const { container } = renderTable([
-      apiOrder("DH000022", ["confirm", "cancel"])
-    ])
+  it("renders the 'Thêm lựa chọn' menu outside the clipped section and lists only the steps left", async () => {
+    const { container } = renderTable([apiOrder("DH000022", "new")])
     fireEvent.click(
       await screen.findByRole("button", { name: /Thêm lựa chọn/ })
     )
@@ -128,7 +157,26 @@ describe("order row actions follow the steps the server allows", () => {
     expect(screen.getByText(/Hủy đơn & Hoàn giữ tồn/)).toBeTruthy()
     expect(screen.queryByText(/Đóng gói & In AWB/)).toBeNull()
     expect(screen.queryByText(/Xác nhận Đã giao hàng/)).toBeNull()
-    fireEvent.click(screen.getByText(/Xác nhận & Giữ tồn/))
-    await waitFor(() => expect(ordersApi.confirmOrder).toHaveBeenCalled())
+  })
+
+  it("locks the button after a click so the step cannot be sent twice", async () => {
+    let finish: () => void = () => undefined
+    vi.mocked(ordersApi.confirmOrder).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({} as never)
+        })
+    )
+    renderTable([apiOrder("DH000022", "new")])
+    const button = within(await rowOf("DH000022")).getByRole("button", {
+      name: "Xác nhận đơn"
+    })
+    fireEvent.click(button)
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(true))
+    expect(button.textContent).toContain("Đang xử lý")
+    fireEvent.click(button)
+    await waitFor(() => expect(ordersApi.confirmOrder).toHaveBeenCalledTimes(1))
+    finish()
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
   })
 })
