@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { createPortal } from "react-dom"
+import { listChannelConnections } from "@/api/integration/channels"
+import { listSalesChannels } from "@/api/sales/operations"
 import { pushToast } from "@/components/ui/toast"
 import {
   AlertTriangle,
@@ -52,6 +54,7 @@ import { Button } from "@/components/ui/button"
 import {
   OrderStepper,
   STEP_LABEL,
+  shopChannelTabs,
   canDoAction,
   nextActionOf,
   stepOfOrder,
@@ -620,12 +623,29 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     })
   }, [hydratedDetails, imageBySku, isDemo, orderOverrides, query.data?.data])
 
-  const channels = [
-    { id: "lazada", label: "Lazada" },
-    { id: "shopee", label: "Shopee" },
-    { id: "pos", label: "T\u1ea1i c\u1eeda h\u00e0ng" },
-    { id: "website", label: "Website" }
-  ]
+  const connectionsQuery = useQuery({
+    queryKey: ["integration-connections"],
+    queryFn: listChannelConnections,
+    enabled: !isDemo && !compact
+  })
+  const salesChannelsQuery = useQuery({
+    queryKey: ["sales-channels"],
+    queryFn: listSalesChannels,
+    enabled: !isDemo && !compact
+  })
+  const channels = useMemo(
+    () =>
+      shopChannelTabs({
+        connectedProviders: connectionsQuery.data?.map((c) => c.provider),
+        salesChannels: salesChannelsQuery.data
+      }),
+    [connectionsQuery.data, salesChannelsQuery.data]
+  )
+  useEffect(() => {
+    if (channel !== "all" && !channels.some((item) => item.id === channel)) {
+      setChannel("all")
+    }
+  }, [channel, channels])
 
   const filtered = useMemo(() => {
     const base = isDemo ? rows.filter((order) => {
@@ -1038,13 +1058,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       {/* Top Filter & Search Bar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)] backdrop-blur-sm lg:flex-row lg:items-center lg:justify-between">
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto scroll-smooth">
-          {[
-            { id: "all", label: "T\u1ea5t c\u1ea3" },
-            { id: "lazada", label: "Lazada" },
-            { id: "shopee", label: "Shopee" },
-            { id: "pos", label: "T\u1ea1i c\u1eeda h\u00e0ng" },
-            { id: "website", label: "Website" }
-          ].map((tab) => (
+          {[{ id: "all", label: "T\u1ea5t c\u1ea3" }, ...channels].map((tab) => (
             <button
               key={tab.id}
               type="button"
