@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { createPortal } from "react-dom"
+import { pushToast } from "@/components/ui/toast"
 import {
   AlertTriangle,
   CheckCircle2,
@@ -320,6 +322,16 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [actionBanner, setActionBanner] = useState("")
   const [actionError, setActionError] = useState("")
+  useEffect(() => {
+    if (!actionError) return
+    pushToast({ title: actionError, variant: "error", durationMs: 7000 })
+    setActionError("")
+  }, [actionError])
+  useEffect(() => {
+    if (!actionBanner) return
+    pushToast({ title: actionBanner, variant: "success" })
+    setActionBanner("")
+  }, [actionBanner])
   const [orderOverrides, setOrderOverrides] = useState<
     Record<
       string,
@@ -967,27 +979,6 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className="bg-[#f4f6f9]">
-      {actionError && (
-        <div className="flex items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs font-medium text-red-800">
-          <span className="flex items-center gap-2"><AlertTriangle size={15} className="shrink-0 text-red-600" />{actionError}</span>
-          <button type="button" onClick={() => setActionError("")} className="text-red-700 hover:underline">Dismiss</button>
-        </div>
-      )}
-      {actionBanner && (
-        <div className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-5 py-2.5 text-xs font-medium text-emerald-800">
-          <span className="flex items-center gap-2">
-            <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-            {actionBanner}
-          </span>
-          <button
-            type="button"
-            onClick={() => setActionBanner("")}
-            className="text-emerald-700 hover:underline"
-          >
-            Đóng
-          </button>
-        </div>
-      )}
 
       {/* Top Filter & Search Bar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)] backdrop-blur-sm lg:flex-row lg:items-center lg:justify-between">
@@ -1515,6 +1506,8 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         </div>
       )}
 
+      {createPortal(
+        <>
       {selected && (
         <OrderDetails
           order={selected}
@@ -1603,6 +1596,9 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
             await refreshOrderQueries()
           }}
         />
+      )}
+        </>,
+        document.body
       )}
     </div>
   )
