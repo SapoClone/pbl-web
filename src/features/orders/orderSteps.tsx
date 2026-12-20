@@ -159,3 +159,43 @@ export function OrderStepper({
     </ol>
   )
 }
+
+export type ChannelTab = { id: string; label: string }
+
+const ALL_CHANNEL_TABS: ChannelTab[] = [
+  { id: "lazada", label: "Lazada" },
+  { id: "shopee", label: "Shopee" },
+  { id: "pos", label: "Tại cửa hàng" },
+  { id: "website", label: "Website" }
+]
+
+/**
+ * The channel tabs of the orders list for this shop: a marketplace shows only when the shop has a connection to it,
+ * the counter always, and the website while its sales channel is not disabled or a WooCommerce store is connected. Before the lists arrive, or if
+ * one fails, nothing is hidden.
+ */
+export const shopChannelTabs = (shop: {
+  connectedProviders?: string[]
+  salesChannels?: unknown
+}): ChannelTab[] => {
+  const { connectedProviders, salesChannels } = shop
+  const list = Array.isArray(salesChannels)
+    ? salesChannels
+    : (salesChannels as { data?: unknown[] } | undefined)?.data ?? undefined
+  return ALL_CHANNEL_TABS.filter((tab) => {
+    if (tab.id === "lazada" || tab.id === "shopee") {
+      return (
+        !connectedProviders || connectedProviders.includes(tab.id.toUpperCase())
+      )
+    }
+    if (tab.id === "website") {
+      // a WooCommerce store is the shop's own website, so its orders are listed under this tab
+      if (connectedProviders?.includes("WOOCOMMERCE")) return true
+      if (!list) return true
+      return (list as { type?: string; status?: string }[]).some(
+        (row) => row.type === "website" && row.status !== "disabled"
+      )
+    }
+    return true
+  })
+}

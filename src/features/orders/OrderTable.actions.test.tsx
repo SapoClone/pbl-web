@@ -9,6 +9,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as ordersApi from "@/api/sales/orders"
+import * as channelsApi from "@/api/integration/channels"
+import * as salesOps from "@/api/sales/operations"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 
 vi.mock("@/api/sales/orders", async (importOriginal) => {
@@ -21,6 +23,10 @@ vi.mock("@/api/sales/orders", async (importOriginal) => {
     confirmOrder: vi.fn().mockResolvedValue({})
   }
 })
+vi.mock("@/api/integration/channels", () => ({
+  listChannelConnections: vi.fn()
+}))
+vi.mock("@/api/sales/operations", () => ({ listSalesChannels: vi.fn() }))
 vi.mock("@/api/catalog/variants", () => ({
   listActiveVariants: vi.fn().mockResolvedValue([])
 }))
@@ -72,6 +78,15 @@ const rowOf = async (code: string) =>
 
 describe("order rows show the step and only the next action", () => {
   beforeEach(() => {
+    vi.mocked(channelsApi.listChannelConnections).mockResolvedValue([
+      { provider: "LAZADA" }
+    ] as never)
+    vi.mocked(salesOps.listSalesChannels).mockResolvedValue({
+      data: [
+        { type: "pos", status: "active" },
+        { type: "website", status: "disabled" }
+      ]
+    } as never)
     useStoreAuth.setState({
       tokens: {
         userId: "u",
@@ -178,5 +193,38 @@ describe("order rows show the step and only the next action", () => {
     await waitFor(() => expect(ordersApi.confirmOrder).toHaveBeenCalledTimes(1))
     finish()
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
+  })
+
+  it("shows only the channel tabs the shop really has", async () => {
+    renderTable([apiOrder("DH000001", "confirmed")])
+    await screen.findByText("DH000001")
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Shopee" })).toBeNull()
+    )
+    expect(screen.getByRole("button", { name: "Lazada" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Tại cửa hàng" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Website" })).toBeNull()
+  })
+
+  it("lists a connected WooCommerce store under the Website tab", async () => {
+    vi.mocked(channelsApi.listChannelConnections).mockResolvedValue([
+      { provider: "WOOCOMMERCE" }
+    ] as never)
+    renderTable([apiOrder("DH000001", "confirmed")])
+    await screen.findByText("DH000001")
+    expect(await screen.findByRole("button", { name: "Website" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Lazada" })).toBeNull()
+  })
+
+  it("keeps every tab when the channel lists cannot be loaded", async () => {
+    vi.mocked(channelsApi.listChannelConnections).mockRejectedValue(
+      new Error("down")
+    )
+    vi.mocked(salesOps.listSalesChannels).mockRejectedValue(new Error("down"))
+    renderTable([apiOrder("DH000001", "confirmed")])
+    await screen.findByText("DH000001")
+    for (const name of ["Lazada", "Shopee", "Tại cửa hàng", "Website"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy()
+    }
   })
 })
