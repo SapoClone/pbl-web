@@ -71,7 +71,12 @@ type OrderRow = Order & {
   trackingCode?: string
   shippingMethod?: string
   items?: EnrichedOrderItem[]
+  allowedActions?: string[]
 }
+
+/** The server lists the steps an order allows; with no list (demo data) every step stays available */
+const canDo = (order: OrderRow, action: string) =>
+  !order.allowedActions || order.allowedActions.includes(action)
 
 const SKU_FALLBACK_IMAGES: Record<string, string> = {
   "POLO-CM-DEN-M":
@@ -320,6 +325,17 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   const [paymentMode, setPaymentMode] = useState<"payment" | "refund">("payment")
   const [historyOrder, setHistoryOrder] = useState<OrderRow | null>(null)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [menuPos, setMenuPos] = useState<{ right: number; top: number; bottom: number; up: boolean } | null>(null)
+  useEffect(() => {
+    if (!openMenuId) return
+    const close = () => setOpenMenuId(null)
+    window.addEventListener("scroll", close, true)
+    window.addEventListener("resize", close)
+    return () => {
+      window.removeEventListener("scroll", close, true)
+      window.removeEventListener("resize", close)
+    }
+  }, [openMenuId])
   const [actionBanner, setActionBanner] = useState("")
   const [actionError, setActionError] = useState("")
   useEffect(() => {
@@ -548,6 +564,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       return {
         orderUuid: order.id,
         version: order.version ?? 1,
+        allowedActions: order.allowedActions,
         id: order.code,
         externalOrderCode: order.externalOrderCode ?? null,
         customer:
@@ -714,7 +731,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     if (!isDemo && order.orderUuid) {
       try {
         const currentVersion = await latestOrderVersion(order)
-        await packOrder(order.orderUuid, currentVersion)
+        if (canDo(order, "pack")) await packOrder(order.orderUuid, currentVersion)
         const packedVersion = await latestOrderVersion(order)
         await shipOrder(order.orderUuid, {
           version: packedVersion,
@@ -1379,30 +1396,53 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
 
                 {/* Column 5: Thao tác */}
                 <div className="relative col-span-6 flex flex-col items-end gap-2 sm:col-span-3 lg:col-span-1">
-                  <button
-                    type="button"
-                    onClick={() => setPackingOrder(order)}
-                    className="shadow-xs w-full max-w-[122px] rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] px-3 py-1.5 text-center text-xs font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow active:scale-95"
-                  >
-                    Đóng gói & In
-                  </button>
+                  {(canDo(order, "pack") || canDo(order, "ship")) ? (
+                    <button
+                      type="button"
+                      onClick={() => setPackingOrder(order)}
+                      className="shadow-xs w-full max-w-[122px] rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] px-3 py-1.5 text-center text-xs font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow active:scale-95"
+                    >
+                      {canDo(order, "pack") ? "Đóng gói & In" : "Giao đi & In"}
+                    </button>
+                  ) : canDo(order, "confirm") ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleConfirmOrder(order)}
+                      className="shadow-xs w-full max-w-[122px] rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] px-3 py-1.5 text-center text-xs font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow active:scale-95"
+                    >
+                      Xác nhận đơn
+                    </button>
+                  ) : null}
 
                   <div className="relative w-full max-w-[122px]">
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        setMenuPos({
+                          right: window.innerWidth - rect.right,
+                          top: rect.bottom + 4,
+                          bottom: window.innerHeight - rect.top + 4,
+                          up: rect.bottom + 300 > window.innerHeight
+                        })
                         setOpenMenuId((prev) =>
                           prev === order.id ? null : order.id
                         )
-                      }
+                      }}
                       className="flex w-full items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
                     >
                       <span>Thêm lựa chọn</span>
                       <ChevronDown size={13} />
                     </button>
 
-                    {openMenuId === order.id && (
-                      <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border border-slate-200 bg-white py-1.5 text-xs shadow-xl">
+                    {openMenuId === order.id && menuPos && createPortal(
+                      <>
+                      <div className="fixed inset-0 z-[55]" onClick={() => setOpenMenuId(null)} />
+                      <div
+                        role="menu"
+                        style={{ right: menuPos.right, ...(menuPos.up ? { bottom: menuPos.bottom } : { top: menuPos.top }) }}
+                        className="fixed z-[56] w-52 rounded-xl border border-slate-200 bg-white py-1.5 text-xs shadow-xl"
+                      >
                         <button
                           type="button"
                           onClick={() => {
@@ -1413,7 +1453,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
                         >
                           <Eye size={13} /> Xem chi tiết đơn hàng
                         </button>
-                        {order.status !== "Đã giao" &&
+                        {canDo(order, "confirm") && order.status !== "Đã giao" &&
                           order.status !== "Đã hủy" && (
                             <button
                               type="button"
@@ -1426,6 +1466,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
                               <PackageCheck size={13} /> Xác nhận & Giữ tồn
                             </button>
                           )}
+                        {(canDo(order, "pack") || canDo(order, "ship")) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1434,9 +1475,10 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
                           }}
                           className="flex w-full items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50"
                         >
-                          <Printer size={13} /> Đóng gói & In AWB
+                          <Printer size={13} /> {canDo(order, "pack") ? "Đóng gói & In AWB" : "Giao đi & In AWB"}
                         </button>
-                        {order.status !== "Đã giao" &&
+                        )}
+                        {canDo(order, "complete") && order.status !== "Đã giao" &&
                           order.status !== "Đã hủy" && (
                             <button
                               type="button"
@@ -1449,7 +1491,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
                               <CheckCircle2 size={13} /> Xác nhận Đã giao hàng
                             </button>
                           )}
-                        {order.status !== "Đã hủy" && (
+                        {canDo(order, "return") && order.status !== "Đã hủy" && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1461,7 +1503,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
                             <RotateCcw size={13} /> Đổi trả hàng & Hoàn tiền
                           </button>
                         )}
-                        {order.status !== "Đã giao" &&
+                        {canDo(order, "cancel") && order.status !== "Đã giao" &&
                           order.status !== "Đã hủy" && (
                             <button
                               type="button"
@@ -1475,6 +1517,8 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
                             </button>
                           )}
                       </div>
+                      </>,
+                      document.body
                     )}
                   </div>
                 </div>
@@ -1527,6 +1571,11 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
             const target = selected
             setSelected(null)
             setReturnOrder(target)
+          }}
+          onConfirm={() => {
+            const target = selected
+            setSelected(null)
+            void handleConfirmOrder(target)
           }}
           onComplete={() => {
             const target = selected
@@ -2176,6 +2225,7 @@ function OrderDetails({
   onPrintReceipt,
   onPrintPackingSlip,
   onOpenPack,
+  onConfirm,
   onOpenReturn,
   onComplete
 }: {
@@ -2188,6 +2238,7 @@ function OrderDetails({
   onPrintReceipt: () => void
   onPrintPackingSlip: () => void
   onOpenPack: () => void
+  onConfirm: () => void
   onOpenReturn: () => void
   onComplete: () => void
 }) {
@@ -2337,16 +2388,29 @@ function OrderDetails({
             {details && (details.paidAmount ?? 0) > 0 && (
               <Button type="button" variant="outline" size="sm" onClick={onOpenRefund} className="gap-1.5 rounded-xl text-amber-700">{"Ho\u00e0n ti\u1ec1n"}</Button>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onOpenPack}
-              className="gap-1.5 rounded-xl"
-            >
-              <Printer size={14} /> Đóng gói & In AWB
-            </Button>
-            {order.status !== "Đã giao" && order.status !== "Đã hủy" && (
+            {canDo(order, "confirm") && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onConfirm}
+                className="gap-1.5 rounded-xl text-[#16866f]"
+              >
+                <PackageCheck size={14} /> Xác nhận đơn
+              </Button>
+            )}
+            {(canDo(order, "pack") || canDo(order, "ship")) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenPack}
+                className="gap-1.5 rounded-xl"
+              >
+                <Printer size={14} /> {canDo(order, "pack") ? "Đóng gói & In AWB" : "Giao đi & In AWB"}
+              </Button>
+            )}
+            {canDo(order, "complete") && order.status !== "Đã giao" && order.status !== "Đã hủy" && (
               <Button
                 type="button"
                 variant="outline"
@@ -2357,7 +2421,7 @@ function OrderDetails({
                 <CheckCircle2 size={14} /> Đã giao thành công
               </Button>
             )}
-            {order.status !== "Đã hủy" && (
+            {canDo(order, "return") && order.status !== "Đã hủy" && (
               <Button
                 type="button"
                 variant="outline"
