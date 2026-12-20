@@ -206,6 +206,16 @@ describe("order rows show the step and only the next action", () => {
     expect(screen.queryByRole("button", { name: "Website" })).toBeNull()
   })
 
+  it("lists a connected WooCommerce store under the Website tab", async () => {
+    vi.mocked(channelsApi.listChannelConnections).mockResolvedValue([
+      { provider: "WOOCOMMERCE" }
+    ] as never)
+    renderTable([apiOrder("DH000001", "confirmed")])
+    await screen.findByText("DH000001")
+    expect(await screen.findByRole("button", { name: "Website" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Lazada" })).toBeNull()
+  })
+
   it("keeps every tab when the channel lists cannot be loaded", async () => {
     vi.mocked(channelsApi.listChannelConnections).mockRejectedValue(
       new Error("down")
