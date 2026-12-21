@@ -1,7 +1,5 @@
 import { useMemo } from "react"
-import { Link } from "@tanstack/react-router"
 import {
-  AlertTriangle,
   CheckCircle2,
   Clock3,
   ShoppingBag,
@@ -45,26 +43,6 @@ export function OrdersPage() {
   return (
     <main className="mx-auto max-w-[1520px] py-7">
       <DashboardHeader section="orders" />
-
-      {needsActionCount > 0 && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-800">
-          <div className="flex items-center gap-2">
-            <AlertTriangle size={16} className="text-amber-600" />
-            <span>
-              Có <strong>{needsActionCount} đơn hàng từ sàn TMĐT (Lazada)</strong>{" "}
-              đang chờ liên kết mã hàng hóa (SKU) hoặc bổ sung tồn kho để hoàn
-              tất đồng bộ.
-            </span>
-          </div>
-          <Link
-            to={"/channels" as never}
-            search={{ tab: "conflicts" } as never}
-            className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white transition hover:bg-amber-700"
-          >
-            Mở Xử lý xung đột kênh bán →
-          </Link>
-        </div>
-      )}
 
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <OrderMetric

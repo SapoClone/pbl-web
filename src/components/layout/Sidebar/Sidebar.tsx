@@ -13,7 +13,6 @@ import {
   LogOut
 } from "lucide-react"
 import { logout } from "@/api/auth"
-import { getOrdersSummary } from "@/api/sales/orders"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { usePermissions } from "@/lib/permissions"
 import { navigation } from "@/shared/navigation/navigation"
@@ -23,13 +22,11 @@ import { storeCard } from "./storeCard"
 function Navigation({
   pathname,
   search,
-  ordersBadge,
   collapsed = false,
   onNavigate
 }: {
   pathname: string
   search: string
-  ordersBadge?: string
   collapsed?: boolean
   onNavigate: () => void
 }) {
@@ -69,7 +66,6 @@ function Navigation({
       {items.map(({ label, icon: Icon, to, badge, children }) => {
         const active = to === "/" ? pathname === "/" : pathname.startsWith(to)
         const isOpen = Boolean(openMenus[to])
-        const effectiveBadge = to === "/orders" ? ordersBadge : badge
 
         if (children) {
           return (
@@ -159,7 +155,7 @@ function Navigation({
               <span className={`flex-1 whitespace-nowrap ${collapsed ? "md:hidden" : ""}`}>
                 {label}
               </span>
-              {effectiveBadge && (
+              {badge && (
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
                     collapsed ? "md:hidden" : ""
@@ -170,7 +166,7 @@ function Navigation({
                   }`}
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-current opacity-75" />
-                  {effectiveBadge}
+                  {badge}
                 </span>
               )}
             </Link>
@@ -179,9 +175,9 @@ function Navigation({
             {collapsed && (
               <div className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#163d36] shadow-xl backdrop-blur-md md:group-hover:flex">
                 <span>{label}</span>
-                {effectiveBadge && (
+                {badge && (
                   <span className="py-0.2 rounded-full bg-[#e6f5ee] px-1.5 text-[10px] font-bold text-[#147853]">
-                    {effectiveBadge}
+                    {badge}
                   </span>
                 )}
               </div>
@@ -196,13 +192,11 @@ function Navigation({
 function SidebarBody({
   pathname,
   search,
-  ordersBadge,
   collapsed = false,
   onNavigate
 }: {
   pathname: string
   search: string
-  ordersBadge?: string
   collapsed?: boolean
   onNavigate: () => void
 }) {
@@ -237,7 +231,6 @@ function SidebarBody({
         <Navigation
           pathname={pathname}
           search={search}
-          ordersBadge={ordersBadge}
           collapsed={collapsed}
           onNavigate={onNavigate}
         />
@@ -341,12 +334,6 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
     staleTime: 60_000
   })
 
-  const ordersSummaryQuery = useQuery({
-    queryKey: ["orders-summary"],
-    queryFn: () => getOrdersSummary(),
-    enabled: Boolean(tokens?.accessToken) && !isDemo,
-    staleTime: 30_000
-  })
 
   const [mobileOpen, setMobileOpen] = useState(false)
   const [tenantMenuOpen, setTenantMenuOpen] = useState(false)
@@ -361,13 +348,6 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
     context: tenantContext.data,
     tokenTenantName: tenantsList.find((t) => t.id === tokens?.tenantId)?.name
   })
-
-  const pendingOrdersCount = isDemo
-    ? 3
-    : (ordersSummaryQuery.data?.needsAction?.total ?? 0) +
-      (ordersSummaryQuery.data?.awaitingConfirmation ?? 0)
-  const ordersBadge =
-    pendingOrdersCount > 0 ? String(pendingOrdersCount) : undefined
 
   const handleSelectTenant = async (tenantId: string) => {
     if (!tokens || tenantId === tokens.tenantId) {
@@ -531,7 +511,6 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
         <SidebarBody
           pathname={pathname}
           search={search}
-          ordersBadge={ordersBadge}
           collapsed={collapsed}
           onNavigate={closeMobile}
         />

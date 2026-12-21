@@ -92,6 +92,7 @@ type CompletedReceipt = {
 }
 
 const DEMO_BRANCH_ID = "demo-branch"
+const POS_PRODUCTS_PER_PAGE = 12
 /** The server's reason when it refused the coupon; null when the call simply failed (404, network, 5xx) */
 const couponRefusalReason = (error: unknown): string | null => {
   const response = (
@@ -393,6 +394,22 @@ export function PosPage() {
       ),
     [products, query]
   )
+
+  const [productPage, setProductPage] = useState(1)
+  const productPageCount = Math.max(
+    1,
+    Math.ceil(visibleProducts.length / POS_PRODUCTS_PER_PAGE)
+  )
+  const safeProductPage = Math.min(productPage, productPageCount)
+  const pagedProducts = useMemo(
+    () =>
+      visibleProducts.slice(
+        (safeProductPage - 1) * POS_PRODUCTS_PER_PAGE,
+        safeProductPage * POS_PRODUCTS_PER_PAGE
+      ),
+    [visibleProducts, safeProductPage]
+  )
+  useEffect(() => setProductPage(1), [query, branchId])
 
   const subtotal = cart.reduce(
     (sum, item) => sum + item.unitPrice * item.quantity,
@@ -846,7 +863,7 @@ export function PosPage() {
                   <Skeleton className="mt-3 h-5 w-20" />
                 </div>
               ))}
-            {!catalogLoading && visibleProducts.map((product) => {
+            {!catalogLoading && pagedProducts.map((product) => {
               const inCartQty =
                 cart.find((c) => c.sku === product.sku)?.quantity ?? 0
               return (
@@ -926,6 +943,38 @@ export function PosPage() {
               )
             })}
           </div>
+
+          {!catalogLoading && visibleProducts.length > POS_PRODUCTS_PER_PAGE && (
+            <nav
+              aria-label="Phân trang sản phẩm"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 text-xs text-slate-600"
+            >
+              <span>
+                Trang <b className="text-[#163d36]">{safeProductPage}</b> /{" "}
+                {productPageCount} · {visibleProducts.length} sản phẩm
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={safeProductPage <= 1}
+                  onClick={() => setProductPage(safeProductPage - 1)}
+                >
+                  Trang trước
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={safeProductPage >= productPageCount}
+                  onClick={() => setProductPage(safeProductPage + 1)}
+                >
+                  Trang sau
+                </Button>
+              </div>
+            </nav>
+          )}
 
           {!catalogLoading && visibleProducts.length === 0 && (
             <p className="p-10 text-center text-sm text-slate-500">
