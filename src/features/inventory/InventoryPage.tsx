@@ -7,6 +7,7 @@ import { useRouterState } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
 import { listBranches } from "@/api/platform/branches"
 import { listActiveVariants } from "@/api/catalog/variants"
+import { listPurchaseOrders, listSuppliers, receivePurchaseOrder } from "@/api/inventory/procurement"
 import {
   approveStockReceipt, approveStocktake, cancelStockIssue, cancelStockReceipt, cancelStocktake, cancelStockTransfer,
   createStockIssue, createStockReceipt, createStocktake, createStockTransfer, createWarehouse,
@@ -24,7 +25,7 @@ import { SegmentedTabs } from "@/components/ui/micro-ux"
 import { InventoryForm, StocktakeCountForm, type InventoryFormMode, type InventorySubmitValue } from "./InventoryForms"
 import { DocumentTable, StockTable, WarehouseTable, tabs, type InventoryTab } from "./InventoryTables"
 import { MovementTable, ReconciliationPanel, SkuStockModal, ThresholdForm, ThresholdTable, TransferReceiveForm } from "./InventoryAdvanced"
-import { DocumentDetailModal, LedgerTable, QuickThresholdModal, WarehouseEditModal } from "./InventoryExtras"
+import { DocumentDetailModal, LedgerTable, QuickThresholdModal, ReceiptActionModal, WarehouseEditModal } from "./InventoryExtras"
 
 const modeForTab: Partial<Record<InventoryTab, InventoryFormMode>> = { receipts: "receipt", issues: "issue", transfers: "transfer", stocktakes: "stocktake", warehouses: "warehouse" }
 const createLabels: Partial<Record<InventoryTab, string>> = { receipts: "Tạo phiếu nhập", issues: "Tạo phiếu xuất", transfers: "Tạo phiếu chuyển", stocktakes: "Tạo phiếu kiểm", warehouses: "Thêm kho" }
@@ -178,6 +179,7 @@ export function InventoryPage() {
   const [thresholdForm, setThresholdForm] = useState<null | "new" | StockThreshold>(null)
   const [editingWarehouse, setEditingWarehouse] = useState<Warehouse | null>(null)
   const [selectedDocument, setSelectedDocument] = useState<StockReceipt | StockIssue | StockTransfer | Stocktake | null>(null)
+  const [receiptAction, setReceiptAction] = useState<{ receipt: StockReceipt; action: "reject" | "cancel" } | null>(null)
   const [reconciliation, setReconciliation] = useState<Awaited<ReturnType<typeof reconcileStocks>>>()
   const [selectedSku, setSelectedSku] = useState("")
   const [quickThreshold, setQuickThreshold] = useState<StockLevel | null>(null)
@@ -198,7 +200,8 @@ export function InventoryPage() {
   const isStockTab = tab === "stock"
   const isMovementTab = tab === "movements"
   const isThresholdTab = tab === "thresholds"
-  const isWarehouseScopeTab = isStockTab || isMovementTab || isThresholdTab
+  const isReceiptTab = tab === "receipts"
+  const isWarehouseScopeTab = isStockTab || isMovementTab || isThresholdTab || isReceiptTab
 
   const warehouses = useQuery({ queryKey: ["inventory-warehouses"], queryFn: () => listWarehouses(), enabled: !isDemo })
   const warehouseList = isDemo ? DEMO_WAREHOUSES : warehouses.data ?? []
@@ -211,7 +214,7 @@ export function InventoryPage() {
   const overviewWarehouses = useQuery({
     queryKey: ["inventory-warehouses", selectedBranch],
     queryFn: () => listWarehouses(selectedBranch),
-    enabled: (isStockTab || isMovementTab || isThresholdTab) && !isDemo && !isUnassignedScope && Boolean(selectedBranch)
+    enabled: isWarehouseScopeTab && !isDemo && !isUnassignedScope && Boolean(selectedBranch)
   })
   const branchWarehouses = (isDemo ? DEMO_WAREHOUSES : overviewWarehouses.data ?? [])
     .filter((item) => item.status === "ACTIVE" && item.kind === "BRANCH" && item.branchId === selectedBranch)
@@ -230,6 +233,11 @@ export function InventoryPage() {
     ?? thresholdWarehouseOptions.find((item) => item.isDefault)
     ?? thresholdWarehouseOptions[0]
   const selectedThresholdWarehouse = thresholdWarehouse?.id ?? ""
+  const receiptWarehouseOptions = isUnassignedScope ? unassignedWarehouses : branchWarehouses
+  const receiptWarehouse = receiptWarehouseOptions.find((item) => item.id === warehouseId)
+    ?? receiptWarehouseOptions.find((item) => item.isDefault)
+    ?? receiptWarehouseOptions[0]
+  const selectedReceiptWarehouse = receiptWarehouse?.id ?? ""
   const stockScopeReady = Boolean(selectedStockWarehouse)
   const stockWarehousesQuery = isUnassignedScope ? warehouses : overviewWarehouses
   const stockScopeLoading = isStockTab && !isDemo && (
@@ -247,9 +255,11 @@ export function InventoryPage() {
   const summary = useQuery({
     queryKey: ["inventory-summary", selectedBranch],
     queryFn: () => getStockSummary(selectedBranch || undefined),
-    enabled: !isDemo && !isStockTab && !isMovementTab && !isThresholdTab
+    enabled: !isDemo && !isStockTab && !isMovementTab && !isThresholdTab && !isReceiptTab && tab !== "reconcile"
   })
-  const receipts = useQuery({ queryKey: ["stock-receipts", selectedWarehouse], queryFn: () => listStockReceipts(selectedWarehouse || undefined), enabled: tab === "receipts" && !isDemo })
+  const receipts = useQuery({ queryKey: ["stock-receipts", selectedReceiptWarehouse], queryFn: () => listStockReceipts(selectedReceiptWarehouse), enabled: isReceiptTab && Boolean(selectedReceiptWarehouse) && !isDemo })
+  const receiptSuppliers = useQuery({ queryKey: ["inventory-receipt-suppliers"], queryFn: () => listSuppliers(), enabled: isReceiptTab && !isDemo })
+  const receiptPurchaseOrders = useQuery({ queryKey: ["inventory-receipt-purchase-orders"], queryFn: () => listPurchaseOrders(), enabled: isReceiptTab && !isDemo })
   const issues = useQuery({ queryKey: ["stock-issues", selectedWarehouse], queryFn: () => listStockIssues(selectedWarehouse || undefined), enabled: tab === "issues" && !isDemo })
   const transfers = useQuery({ queryKey: ["stock-transfers", selectedWarehouse], queryFn: () => listStockTransfers(selectedWarehouse || undefined), enabled: tab === "transfers" && !isDemo })
   const stocktakes = useQuery({ queryKey: ["stocktakes", selectedWarehouse], queryFn: () => listStocktakes(selectedWarehouse || undefined), enabled: tab === "stocktakes" && !isDemo })
@@ -268,6 +278,7 @@ export function InventoryPage() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["inventory-stock"] }), queryClient.invalidateQueries({ queryKey: ["inventory-summary"] }),
       queryClient.invalidateQueries({ queryKey: ["inventory-warehouses"] }), queryClient.invalidateQueries({ queryKey: ["stock-receipts"] }),
+      queryClient.invalidateQueries({ queryKey: ["inventory-receipt-purchase-orders"] }), queryClient.invalidateQueries({ queryKey: ["purchase-orders"] }),
       queryClient.invalidateQueries({ queryKey: ["stock-issues"] }), queryClient.invalidateQueries({ queryKey: ["stock-transfers"] }),
       queryClient.invalidateQueries({ queryKey: ["stocktakes"] }),
       queryClient.invalidateQueries({ queryKey: ["stock-movements"] }), queryClient.invalidateQueries({ queryKey: ["stock-ledger"] }), queryClient.invalidateQueries({ queryKey: ["stock-thresholds"] })
@@ -277,7 +288,18 @@ export function InventoryPage() {
   const createMutation = useMutation({
     mutationFn: async (value: InventorySubmitValue) => {
       const items = value.items && value.items.length > 0 ? value.items : [{ skuId: value.skuId!, qty: value.qty!, unitCost: value.unitCost }]
-      if (formMode === "receipt") return createStockReceipt({ warehouseId: value.warehouseId!, note: value.note, autoPost: value.autoPost, items })
+      if (formMode === "receipt") {
+        if (value.sourceType === "PURCHASE_ORDER") return receivePurchaseOrder(value.purchaseOrderId!, { items, note: value.note })
+        return createStockReceipt({
+          warehouseId: value.warehouseId!,
+          code: value.code,
+          sourceType: value.sourceType,
+          supplierId: value.supplierId,
+          note: value.note,
+          autoPost: value.autoPost,
+          items
+        })
+      }
       if (formMode === "issue") return createStockIssue({ warehouseId: value.warehouseId!, reasonCode: value.reasonCode!, note: value.note, autoPost: value.autoPost, items: items.map(({ skuId, qty }) => ({ skuId, qty })) })
       if (formMode === "transfer") return createStockTransfer({ fromWarehouseId: value.fromWarehouseId!, toWarehouseId: value.toWarehouseId!, note: value.note, items: items.map(({ skuId, qty }) => ({ skuId, qty })) })
       if (formMode === "stocktake") return createStocktake({ warehouseId: value.warehouseId!, note: value.note, ...(value.skuIds?.length ? { skuIds: value.skuIds } : value.skuId ? { skuIds: [value.skuId] } : {}) })
@@ -313,6 +335,11 @@ export function InventoryPage() {
 
   const runAction = async (action: string, item: StockReceipt | StockIssue | StockTransfer | Stocktake) => {
     if (action === "count") { setCounting(item as Stocktake); setActionError(""); return }
+    if (tab === "receipts" && (action === "reject" || action === "cancel")) {
+      setActionError("")
+      setReceiptAction({ receipt: item as StockReceipt, action })
+      return
+    }
     setPendingId(item.id); setActionError("")
     try {
       if (action === "view") {
@@ -324,7 +351,7 @@ export function InventoryPage() {
         if (action === "post") await postStockReceipt(item.id)
         else if (action === "submit") await submitStockReceipt(item.id)
         else if (action === "approve") await approveStockReceipt(item.id)
-        else if (action === "reject") await rejectStockReceipt(item.id, window.prompt("Lý do trả lại phiếu nhập:") ?? undefined)
+        else if (action === "reject") await rejectStockReceipt(item.id)
         else await cancelStockReceipt(item.id)
       }
       if (tab === "issues") await (action === "post" ? postStockIssue(item.id) : cancelStockIssue(item.id))
@@ -335,6 +362,22 @@ export function InventoryPage() {
       if (tab === "stocktakes") await (action === "approve" ? approveStocktake(item.id) : cancelStocktake(item.id))
       await refresh()
     } catch (error) { setActionError(apiError(error)) } finally { setPendingId("") }
+  }
+
+  const confirmReceiptAction = async (reason?: string) => {
+    if (!receiptAction) return
+    setPendingId(receiptAction.receipt.id)
+    setActionError("")
+    try {
+      if (receiptAction.action === "reject") await rejectStockReceipt(receiptAction.receipt.id, reason)
+      else await cancelStockReceipt(receiptAction.receipt.id)
+      setReceiptAction(null)
+      await refresh()
+    } catch (error) {
+      setActionError(apiError(error))
+    } finally {
+      setPendingId("")
+    }
   }
 
   const demoStock = isDemo ? DEMO_STOCK_LEVELS.filter((item) => item.branchId === overviewBranchId) : []
@@ -350,7 +393,7 @@ export function InventoryPage() {
   const stockSummary = isStockTab ? stock.data?.summary : summary.data
   const metrics = isDemo ? demoMetrics : stockSummary ?? { onHand: 0, reserved: 0, available: 0, inTransit: 0, belowMinCount: 0, outOfStockCount: 0, stockValue: 0 }
   const summaryLoading = stockScopeLoading || (!isDemo && !isMovementTab && !isThresholdTab && (isStockTab ? stock.isLoading : summary.isLoading))
-  const showMetrics = !isMovementTab && !isThresholdTab && (!isStockTab || summaryLoading || (stockScopeReady && (isDemo || Boolean(stockSummary))))
+  const showMetrics = tab !== "reconcile" && !isMovementTab && !isThresholdTab && !isReceiptTab && (!isStockTab || summaryLoading || (stockScopeReady && (isDemo || Boolean(stockSummary))))
   const viewQueries = isStockTab ? [warehouses, stockWarehousesQuery, stock] : isMovementTab ? [overviewWarehouses, variants, movements] : isThresholdTab ? [overviewWarehouses, variants, thresholds] : [warehouses, variants, summary]
   const loadingError = !isDemo && [branches, ...viewQueries].some((query) => query.isError)
   const docs = tab === "receipts" ? receipts.data ?? [] : tab === "issues" ? issues.data ?? [] : tab === "transfers" ? transfers.data ?? [] : stocktakes.data ?? []
@@ -400,7 +443,7 @@ export function InventoryPage() {
       />
     </div>
 
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)] backdrop-blur-sm">
+    {tab !== "reconcile" && <div className="mb-6 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-[0_4px_20px_-4px_rgba(20,50,45,0.04)] backdrop-blur-sm">
       <div className="flex flex-wrap items-center gap-4">
         <label className="text-xs font-semibold text-slate-500">
           Chi nhánh
@@ -429,13 +472,13 @@ export function InventoryPage() {
           Kho thao tác
           <div className="mt-1 flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 focus-within:border-[#16866f] focus-within:bg-white">
             <select
-              value={isStockTab ? selectedStockWarehouse : isMovementTab ? selectedMovementWarehouse : isThresholdTab ? selectedThresholdWarehouse : selectedWarehouse}
-              disabled={(isStockTab && stockWarehouseOptions.length === 0) || (isMovementTab && movementWarehouseOptions.length === 0) || (isThresholdTab && thresholdWarehouseOptions.length === 0)}
+              value={isStockTab ? selectedStockWarehouse : isMovementTab ? selectedMovementWarehouse : isThresholdTab ? selectedThresholdWarehouse : isReceiptTab ? selectedReceiptWarehouse : selectedWarehouse}
+              disabled={(isStockTab && stockWarehouseOptions.length === 0) || (isMovementTab && movementWarehouseOptions.length === 0) || (isThresholdTab && thresholdWarehouseOptions.length === 0) || (isReceiptTab && receiptWarehouseOptions.length === 0)}
               onChange={(event) => { setWarehouseId(event.target.value); setSelectedSku("") }}
               className="min-w-48 bg-transparent text-xs font-semibold text-[#163d36] outline-none"
             >
               <option value="" disabled={isWarehouseScopeTab}>{!isDemo && (isWarehouseScopeTab ? (isUnassignedScope ? warehouses.isLoading : overviewWarehouses.isLoading) : warehouses.isLoading) ? "Đang tải kho..." : "Chọn kho"}</option>
-              {(isStockTab ? stockWarehouseOptions : isMovementTab ? movementWarehouseOptions : isThresholdTab ? thresholdWarehouseOptions : activeWarehouses).map((item) => (
+              {(isStockTab ? stockWarehouseOptions : isMovementTab ? movementWarehouseOptions : isThresholdTab ? thresholdWarehouseOptions : isReceiptTab ? receiptWarehouseOptions : activeWarehouses).map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name} ({item.code})
                 </option>
@@ -463,7 +506,7 @@ export function InventoryPage() {
               setActionError("")
               createMutation.reset()
             }}
-            disabled={isDemo}
+            disabled={isDemo || (isReceiptTab && !selectedReceiptWarehouse)}
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,134,111,0.25)] transition-all hover:-translate-y-0.5 hover:shadow-[0_4px_16px_rgba(22,134,111,0.35)] active:scale-[0.98] disabled:opacity-50"
           >
             <Plus size={15} strokeWidth={2.5} />
@@ -471,7 +514,7 @@ export function InventoryPage() {
           </button>
         )}
       </div>
-    </div>
+    </div>}
 
     {showMetrics && <div className={`mb-6 grid gap-4 sm:grid-cols-2 ${isStockTab ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-4"}`}>
       <Metric label="Tồn thực tế" value={metrics.onHand} icon={Boxes} loading={summaryLoading} />
@@ -507,17 +550,18 @@ export function InventoryPage() {
     {tab === "ledger" && <LedgerTable rows={ledger.data?.data ?? []} variants={variants.data ?? []} branches={branches.data?.data ?? []} />}
     {isMovementTab && selectedMovementWarehouse && <MovementTable key={selectedMovementWarehouse} rows={movements.data?.data ?? []} variants={variants.data ?? []} />}
     {isThresholdTab && <><div className="mb-3 flex justify-end"><Button onClick={() => setThresholdForm("new")} disabled={isDemo || !selectedThresholdWarehouse} className="gap-2 bg-[#16866f] text-white"><Plus size={16} />Thêm định mức</Button></div>{!overviewWarehouses.isLoading && !selectedThresholdWarehouse && !loadingError ? <p role="status" className="rounded-2xl border border-slate-200 bg-white px-5 py-6 text-sm text-slate-600">{selectedBranch ? "Chi nhánh này chưa có kho đang hoạt động." : "Không có chi nhánh để xem định mức."}</p> : selectedThresholdWarehouse && <ThresholdTable rows={thresholds.data ?? []} variants={variants.data ?? []} warehouses={thresholdWarehouseOptions} onEdit={setThresholdForm} />}</>}
-    {tab === "reconcile" && <ReconciliationPanel report={reconciliation} pending={reconcileMutation.isPending} onRun={() => reconcileMutation.mutate()} />}
+    {tab === "reconcile" && <ReconciliationPanel report={reconciliation} pending={reconcileMutation.isPending} warehouses={warehouseList} variants={variants.data ?? []} onRun={() => reconcileMutation.mutate()} />}
     {tab === "warehouses" && <WarehouseTable rows={isDemo ? DEMO_WAREHOUSES : warehouses.data ?? []} loading={warehouses.isLoading} onEdit={editWarehouse} />}
     {["receipts", "issues", "transfers", "stocktakes"].includes(tab) && <DocumentTable type={tab === "receipts" ? "receipt" : tab === "issues" ? "issue" : tab === "transfers" ? "transfer" : "stocktake"} rows={docs} warehouses={warehouses.data ?? []} variants={variants.data ?? []} pendingId={pendingId} loading={[receipts, issues, transfers, stocktakes].some((q) => q.isLoading)} onAction={runAction} />}
 
-    {formMode && <InventoryForm mode={formMode} warehouses={warehouses.data ?? []} variants={variants.data ?? []} branches={branches.data?.data ?? []} isPending={createMutation.isPending} error={createMutation.isError ? actionError : ""} onClose={() => setFormMode(null)} onSubmit={async (value) => { await createMutation.mutateAsync(value) }} />}
+    {formMode && <InventoryForm mode={formMode} warehouses={formMode === "receipt" ? receiptWarehouseOptions : warehouses.data ?? []} initialWarehouseId={formMode === "receipt" ? selectedReceiptWarehouse : undefined} variants={variants.data ?? []} branches={branches.data?.data ?? []} suppliers={receiptSuppliers.data ?? []} purchaseOrders={receiptPurchaseOrders.data ?? []} isPending={createMutation.isPending} error={createMutation.isError ? actionError : ""} onClose={() => setFormMode(null)} onSubmit={async (value) => { await createMutation.mutateAsync(value) }} />}
     {counting && <StocktakeCountForm stocktake={counting} variants={variants.data ?? []} isPending={countMutation.isPending} error={countMutation.isError ? actionError : ""} onClose={() => setCounting(null)} onSubmit={async (counts) => { await countMutation.mutateAsync(counts) }} />}
     {receiving && <TransferReceiveForm transfer={receiving} variants={variants.data ?? []} pending={receiveMutation.isPending} error={receiveMutation.isError ? actionError : ""} onClose={() => setReceiving(null)} onSubmit={async (value) => { await receiveMutation.mutateAsync(value) }} />}
     {thresholdForm && thresholdWarehouse && <ThresholdForm branchName={isUnassignedScope ? "Kho trung tâm / cách ly" : branchList.find((item) => item.id === selectedBranch)?.name ?? selectedBranch} warehouse={thresholdWarehouse} branchWarehouses={thresholdWarehouseOptions} allowApplyToAll={!isUnassignedScope} existingThresholds={branchThresholds} checkingExisting={thresholdWarehouseQueries.some((query) => query.isLoading)} variants={variants.data ?? []} initial={thresholdForm === "new" ? null : thresholdForm} pending={thresholdMutation.isPending} error={thresholdMutation.isError ? actionError : ""} onClose={() => setThresholdForm(null)} onSubmit={async (value) => { await thresholdMutation.mutateAsync(value) }} />}
     {quickThreshold && <QuickThresholdModal key={`${selectedStockWarehouse}:${quickThreshold.variantId}`} row={quickThreshold} pending={quickThresholdMutation.isPending} error={quickThresholdMutation.isError ? actionError : ""} onClose={() => setQuickThreshold(null)} onSubmit={(value) => quickThresholdMutation.mutate(value)} />}
     {editingWarehouse && <WarehouseEditModal warehouse={editingWarehouse} branches={branches.data?.data ?? []} pending={warehouseMutation.isPending} error={warehouseMutation.isError ? actionError : ""} onClose={() => setEditingWarehouse(null)} onSubmit={(value) => warehouseMutation.mutate(value)} />}
     {selectedDocument && <DocumentDetailModal document={selectedDocument} warehouses={warehouses.data ?? []} variants={variants.data ?? []} onClose={() => setSelectedDocument(null)} />}
+    {receiptAction && <ReceiptActionModal receipt={receiptAction.receipt} action={receiptAction.action} pending={pendingId === receiptAction.receipt.id} error={actionError} onClose={() => { setReceiptAction(null); setActionError("") }} onConfirm={confirmReceiptAction} />}
     {isStockTab && stockScopeReady && selectedSku && <SkuStockModal
       data={skuStock.data}
       selectedWarehouseId={selectedStockWarehouse}

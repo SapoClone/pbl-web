@@ -9,7 +9,7 @@ import { InventoryPage } from "./InventoryPage"
 
 const route = vi.hoisted(() => ({ tab: "stock" }))
 vi.mock("@tanstack/react-router", () => ({ useRouterState: () => route.tab }))
-vi.mock("@/api/axios", () => ({ gatewayClient: { get: vi.fn(), put: vi.fn() } }))
+vi.mock("@/api/axios", () => ({ gatewayClient: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }))
 vi.mock("@/api/catalog/variants", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/api/catalog/variants")>(),
   listActiveVariants: vi.fn()
@@ -479,7 +479,7 @@ describe("Tổng quan tồn kho", () => {
     expect(screen.queryByText("Tồn thực tế", { selector: "p" })).toBeNull()
     expect(get).toHaveBeenCalledWith("/inventory/api/v1/stock-thresholds", withParams({ warehouseId: "A1" }))
     expect(get.mock.calls.some(([url]) => url.endsWith("/stock/summary"))).toBe(false)
-    const thresholdPagination = screen.getByRole("navigation", { name: "Phân trang định mức" })
+    const thresholdPagination = await screen.findByRole("navigation", { name: "Phân trang định mức" })
     expect(thresholdPagination).toHaveTextContent("Trang 1 / 2 · 10 dòng mỗi trang")
     fireEvent.click(within(thresholdPagination).getByRole("button", { name: "Trang sau" }))
     expect(thresholdPagination).toHaveTextContent("Trang 2 / 2")
@@ -549,5 +549,94 @@ describe("Tổng quan tồn kho", () => {
     const sharedThresholdDialog = screen.getByRole("dialog", { name: "Thêm định mức" })
     expect(within(sharedThresholdDialog).getByText("Kho trung tâm / cách ly")).toBeVisible()
     expect(within(sharedThresholdDialog).queryByRole("checkbox", { name: /Áp dụng cho tất cả kho của chi nhánh hiện tại/ })).toBeNull()
+  })
+
+  it("runs reconciliation for the authorized scope without misleading branch or warehouse selectors", async () => {
+    route.tab = "reconcile"
+    vi.mocked(listBranches).mockResolvedValue({ data: [branch("A")] })
+    const reconciledVariant = variant("sku-reconcile", "SKU-RECONCILE", "Sản phẩm đối soát")
+    vi.mocked(listActiveVariants).mockResolvedValue([reconciledVariant])
+    const reconciledWarehouse = warehouse("A1", "A", true)
+    vi.mocked(gatewayClient.get).mockResolvedValue({ data: [reconciledWarehouse] })
+    vi.mocked(gatewayClient.post).mockResolvedValue({ data: {
+      tenantId: "tenant-1",
+      checkedAt: "2026-12-12T00:00:00Z",
+      checkedBalancesCount: 1,
+      consistent: false,
+      mismatchesCount: 1,
+      mismatches: [{
+        warehouseId: reconciledWarehouse.id,
+        skuId: reconciledVariant.variantId,
+        kind: "ON_HAND_VS_LEDGER",
+        balanceValue: "5.000",
+        expectedValue: "4.000",
+        delta: "1.000"
+      }]
+    } })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><InventoryPage /></QueryClientProvider>)
+
+    expect(screen.queryByRole("combobox", { name: /Chi nhánh/ })).toBeNull()
+    expect(screen.queryByRole("combobox", { name: /Kho thao tác/ })).toBeNull()
+    expect(screen.queryByText("Tồn thực tế", { selector: "p" })).toBeNull()
+    expect(screen.getByText(/toàn bộ kho bạn có quyền truy cập trong tenant/i)).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Chạy đối soát" }))
+
+    await waitFor(() => expect(gatewayClient.post).toHaveBeenCalledWith("/inventory/api/v1/stocks/reconcile"))
+    expect(await screen.findByText("A1 (A1)")).toBeVisible()
+    expect(screen.getByText(/Sản phẩm đối soát.*SKU-RECONCILE/)).toBeVisible()
+    expect(screen.getByText("Tồn thực tế lệch sổ biến động")).toBeVisible()
+  })
+
+  it("scopes receipts to the selected branch warehouse and uses that warehouse in the create form", async () => {
+    route.tab = "receipts"
+    vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), branch("B")] })
+    const receiptVariant = variant("receipt-sku", "SKU-RECEIPT", "Sản phẩm nhập kho")
+    vi.mocked(listActiveVariants).mockResolvedValue([receiptVariant])
+    const receiptWarehouses = [warehouse("A1", "A", true), warehouse("A2", "A", false), warehouse("B1", "B", true)]
+    vi.mocked(gatewayClient.get).mockImplementation(async (url, config) => {
+      if (url.endsWith("/warehouses")) {
+        const branchId = config?.params?.branchId
+        return { data: branchId ? receiptWarehouses.filter((item) => item.branchId === branchId) : receiptWarehouses }
+      }
+      if (url.endsWith("/stock-receipts")) return { data: [] }
+      if (url.endsWith("/suppliers")) return { data: [] }
+      if (url.endsWith("/purchase-orders")) return { data: [] }
+      throw new Error(`Unexpected receipt request: ${url}`)
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><InventoryPage /></QueryClientProvider>)
+
+    const warehouseSelect = screen.getByRole("combobox", { name: /Kho thao tác/ })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("A1"))
+    expect(within(warehouseSelect).getByRole("option", { name: /A2/ })).toBeVisible()
+    expect(within(warehouseSelect).queryByRole("option", { name: /B1/ })).toBeNull()
+    fireEvent.change(warehouseSelect, { target: { value: "A2" } })
+    await waitFor(() => expect(gatewayClient.get).toHaveBeenCalledWith("/inventory/api/v1/stock-receipts", withParams({ warehouseId: "A2" })))
+
+    fireEvent.click(screen.getByRole("button", { name: "Tạo phiếu nhập" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).queryByRole("combobox", { name: "Kho *" })).toBeNull()
+    const productCombobox = within(dialog).getByRole("combobox", { name: "Sản phẩm #1" })
+    fireEvent.change(productCombobox, { target: { value: "SKU-RECEIPT" } })
+    fireEvent.click(within(dialog).getByRole("option", { name: /Sản phẩm nhập kho.*SKU-RECEIPT/ }))
+    expect(productCombobox).toHaveAttribute("readonly")
+    expect(productCombobox).toHaveValue("Sản phẩm nhập kho (SKU-RECEIPT)")
+    expect(within(dialog).getByRole("spinbutton", { name: /Giá vốn/ })).toHaveValue(null)
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /Số lượng/ }), { target: { value: "2" } })
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Mã phiếu" }), { target: { value: "pnk-001" } })
+    fireEvent.submit(dialog.querySelector("form")!)
+    await waitFor(() => expect(gatewayClient.post).toHaveBeenCalledWith(
+      "/inventory/api/v1/stock-receipts",
+      expect.objectContaining({
+        warehouseId: "A2",
+        code: "PNK-001",
+        sourceType: "MANUAL",
+        items: [expect.objectContaining({ skuId: receiptVariant.variantId, qty: "2.000" })]
+      }),
+      expect.objectContaining({ headers: expect.objectContaining({ "Idempotency-Key": expect.any(String) }) })
+    ))
   })
 })

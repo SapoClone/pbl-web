@@ -50,6 +50,20 @@ export function LedgerTable({ rows, variants, branches }: { rows: LedgerEntry[];
 }
 
 type Document = StockReceipt | StockIssue | StockTransfer | Stocktake
+
+export function ReceiptActionModal({ receipt, action, pending, error, onClose, onConfirm }: { receipt: StockReceipt; action: "reject" | "cancel"; pending: boolean; error?: string; onClose: () => void; onConfirm: (reason?: string) => void }) {
+  const [reason, setReason] = useState("")
+  const rejecting = action === "reject"
+  return <Modal title={rejecting ? `Trả lại phiếu ${receipt.code}` : `Hủy phiếu ${receipt.code}`} onClose={onClose}>
+    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (!rejecting || reason.trim()) onConfirm(reason.trim() || undefined) }}>
+      <p className="text-sm text-slate-600">{rejecting ? "Phiếu sẽ trở về trạng thái nháp. Hãy nhập lý do để người tạo biết nội dung cần kiểm tra." : "Phiếu sẽ chuyển sang trạng thái đã hủy và không thể ghi sổ."}</p>
+      {rejecting && <Field label="Lý do trả lại"><textarea required value={reason} onChange={(event) => setReason(event.target.value)} className="min-h-24 py-2" placeholder="Nhập nội dung cần điều chỉnh..." /></Field>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      <Actions pending={pending} onClose={onClose} label={rejecting ? "Xác nhận trả lại" : "Xác nhận hủy phiếu"} />
+    </form>
+  </Modal>
+}
+
 export function DocumentDetailModal({ document, warehouses, variants, onClose }: { document: Document; warehouses: Warehouse[]; variants: CatalogVariant[]; onClose: () => void }) {
   const warehouseNames = new Map(warehouses.map((item) => [item.id, item.name]))
   const variantNames = new Map(variants.map((item) => [item.variantId, `${item.name} (${item.skuCode})`]))

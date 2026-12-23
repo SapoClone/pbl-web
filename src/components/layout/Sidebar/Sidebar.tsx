@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Check,
   ChevronDown,
-  HelpCircle,
   Menu,
   Plus,
   Settings2,
@@ -223,8 +222,7 @@ function SidebarBody({
   }
 
   return (
-    <>
-      <div className={`flex-1 overflow-y-auto px-3 py-4 ${collapsed ? "md:px-2" : ""}`}>
+      <div className={`no-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-4 ${collapsed ? "md:px-2" : ""}`}>
         <p className={`mb-3 px-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[#8d9b96] ${collapsed ? "md:hidden" : ""}`}>
           Không gian làm việc
         </p>
@@ -234,10 +232,9 @@ function SidebarBody({
           collapsed={collapsed}
           onNavigate={onNavigate}
         />
-      </div>
 
-      <div className={`border-t border-[#edf0ef] py-3 ${collapsed ? "px-2 md:px-1.5" : "px-3"}`}>
-        <div className="group relative">
+        <div className="mt-4 space-y-0.5">
+          <div className="group relative">
           <Link
             to={"/settings" as never}
             onClick={onNavigate}
@@ -258,9 +255,9 @@ function SidebarBody({
               Cài đặt cửa hàng
             </div>
           )}
-        </div>
+          </div>
 
-        <div className="group relative mt-0.5">
+          <div className="group relative">
           <button
             type="button"
             disabled={isLoggingOut}
@@ -280,39 +277,20 @@ function SidebarBody({
               Đăng xuất
             </div>
           )}
-        </div>
+          </div>
 
-        {logoutError && !collapsed && (
-          <p className="px-3.5 pt-1 text-[10px] leading-4 text-amber-600">
-            {logoutError}
-          </p>
-        )}
-
-        <div className="group relative mt-0.5">
-          <Link
-            to={"/channels" as never}
-            search={{ tab: "overview" } as never}
-            onClick={onNavigate}
-            title={collapsed ? "Trạng thái kết nối kênh" : undefined}
-            className={`flex w-full items-center gap-3 rounded-xl py-2.5 text-left text-xs text-[#75817e] transition hover:bg-[#f1f6f4] hover:text-[#163d36] ${
-              collapsed ? "px-0 md:justify-center" : "px-3.5"
-            }`}
-          >
-            <HelpCircle size={17} strokeWidth={1.6} />
-            <span className={collapsed ? "md:hidden" : ""}>Trạng thái kết nối kênh</span>
-          </Link>
-          {collapsed && (
-            <div className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#163d36] shadow-xl backdrop-blur-md md:group-hover:flex">
-              Trạng thái kết nối kênh
-            </div>
+          {logoutError && !collapsed && (
+            <p className="px-3.5 pt-1 text-[10px] leading-4 text-amber-600">
+              {logoutError}
+            </p>
           )}
+
         </div>
 
         <p className={`mt-3 px-2 text-[9px] font-medium uppercase tracking-[0.06em] text-[#b0b9b6] ${collapsed ? "md:hidden" : ""}`}>
           OmniRetail Cloud · v2.4
         </p>
       </div>
-    </>
   )
 }
 
@@ -380,7 +358,7 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[#e7ecea] bg-white text-[#163d36] shadow-xl transition-all duration-300 ease-in-out md:static md:z-auto md:shadow-none ${
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[#e7ecea] bg-white text-[#163d36] shadow-xl transition-all duration-300 ease-in-out md:sticky md:top-0 md:z-auto md:h-screen md:shrink-0 md:shadow-none ${
           mobileOpen
             ? "w-[240px] translate-x-0"
             : "-translate-x-full md:translate-x-0"
