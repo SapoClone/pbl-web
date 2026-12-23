@@ -54,6 +54,7 @@ export type OrderApi = {
   orderStatus?: string
   fulfillmentStatus?: string
   paymentStatus?: string
+  allowedActions?: string[]
   exceptionCode?: string | null
   shippingFee?: number
   discountAmount?: number
@@ -449,6 +450,10 @@ const salesErrorMessages: Record<string, string> = {
   SHIFT_ALREADY_OPEN: "Quầy này đã có ca đang mở. Hãy bán vào ca đó hoặc kết ca trước.",
   INSUFFICIENT_STOCK: "Không đủ tồn khả dụng ở kho bán hàng của chi nhánh.",
   COUPON_INVALID: "Mã giảm giá không hợp lệ hoặc đã hết hiệu lực.",
+  ORDER_INVALID_STATE:
+    "Đơn hàng không ở trạng thái cho phép thao tác này (ví dụ: đơn chưa xác nhận thì cần xác nhận trước khi đóng gói). Hãy tải lại danh sách để xem trạng thái mới nhất.",
+  RESOURCE_VERSION_CONFLICT:
+    "Đơn hàng vừa được cập nhật ở nơi khác. Hãy tải lại danh sách rồi thử lại.",
   VARIANCE_REASON_REQUIRED: "Chênh lệch kiểm quỹ vượt dung sai: hãy chọn lý do chênh lệch."
 }
 

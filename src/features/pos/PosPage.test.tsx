@@ -169,4 +169,25 @@ describe("POS checkout", () => {
     )
     expect((await within(dialog).findByRole("status")).textContent).toContain("chờ quản lý")
   })
+
+  it("paginates the product grid on the page: 12 per page, back to page 1 when the search changes", async () => {
+    const variants = Array.from({ length: 30 }, (_, i) => ({
+      variantId: `v-${i}`, productId: `p-${i}`, name: `SP ${String(i + 1).padStart(2, "0")}`, label: null,
+      skuCode: `SKU-${String(i + 1).padStart(2, "0")}`, barcode: null, price: 10000, imageUrl: null, status: "active", category: null, avgCostPrice: 5000
+    }))
+    vi.mocked(variantsApi.listActiveVariants).mockResolvedValue(variants as never)
+    vi.mocked(stockApi.listStock).mockResolvedValue({ data: variants.map((v) => ({ sku: v.skuCode, name: v.name, available: 5 })) } as never)
+    renderPos()
+    const nav = await screen.findByRole("navigation", { name: "Phân trang sản phẩm" })
+    expect(nav).toHaveTextContent("Trang 1 / 3 · 30 sản phẩm")
+    expect(screen.getByText("SP 12")).toBeInTheDocument()
+    expect(screen.queryByText("SP 13")).not.toBeInTheDocument()
+    fireEvent.click(within(nav).getByRole("button", { name: "Trang sau" }))
+    expect(nav).toHaveTextContent("Trang 2 / 3")
+    expect(screen.getByText("SP 13")).toBeInTheDocument()
+    expect(screen.queryByText("SP 12")).not.toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText(/Tìm tên sản phẩm/), { target: { value: "SP 3" } })
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Phân trang sản phẩm" })).not.toBeInTheDocument())
+    expect(screen.getByText("SP 30")).toBeInTheDocument()
+  })
 })
