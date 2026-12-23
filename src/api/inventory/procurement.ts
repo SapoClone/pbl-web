@@ -12,7 +12,7 @@ export type PurchaseOrderDirectoryItem = { id: string; code: string; createdAt: 
 export type PurchaseOrderSummary = { openCount: number; partiallyReceivedCount: number; awaitingDeliveryCount: number; dueThisWeekCount: number; payableAmount: number }
 
 export const listSuppliers = async (q?: string) => (await gatewayClient.get<Supplier[]>(`${INVENTORY}/suppliers`, { params: q ? { q } : undefined })).data
-export const listSupplierDirectory = async (q?: string) => (await gatewayClient.get<Page<SupplierDirectoryItem>>(`${INVENTORY}/suppliers/directory`, { params: { page: 1, limit: 100, ...(q ? { q } : {}) } })).data
+export const listSupplierDirectory = async (params: { page?: number; limit?: number; q?: string } = {}) => (await gatewayClient.get<Page<SupplierDirectoryItem>>(`${INVENTORY}/suppliers/directory`, { params: { page: 1, limit: 10, ...params } })).data
 export const getSupplier = async (id: string) => (await gatewayClient.get<Supplier>(`${INVENTORY}/suppliers/${id}`)).data
 export const createSupplier = async (input: { code: string; name: string; phone?: string; email?: string; address?: string; taxCode?: string; note?: string }) => (await gatewayClient.post<Supplier>(`${INVENTORY}/suppliers`, input)).data
 export const updateSupplier = async (id: string, input: Partial<Pick<Supplier, "name" | "phone" | "email" | "address" | "taxCode" | "note" | "status">>) => (await gatewayClient.patch<Supplier>(`${INVENTORY}/suppliers/${id}`, input)).data

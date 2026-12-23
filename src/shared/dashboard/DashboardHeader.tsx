@@ -1,6 +1,5 @@
-import { CalendarDays, Download, Plus, Sparkles } from "lucide-react"
+import { CalendarDays, Plus, Sparkles } from "lucide-react"
 import { useState } from "react"
-import { Button } from "@/components/ui/button"
 import { sectionMeta } from "./dashboard.mock"
 import type { DashboardSection } from "./dashboard.types"
 
@@ -43,13 +42,6 @@ export function DashboardHeader({
               <span>Hôm nay · {new Date().toLocaleDateString("vi-VN")}</span>
             </div>
           )}
-          <Button
-            variant="outline"
-            className="shadow-2xs rounded-xl border-slate-200/90 bg-white/90 text-xs font-medium text-slate-700 hover:bg-slate-50 active:scale-[0.98]"
-          >
-            <Download size={14} />
-            <span>Xuất báo cáo</span>
-          </Button>
         </div>
       </header>
     )
@@ -71,13 +63,6 @@ export function DashboardHeader({
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5 sm:shrink-0">
-        <Button
-          variant="outline"
-          className="shadow-2xs rounded-xl border-slate-200/90 bg-white/90 text-xs font-medium text-slate-700 transition-all hover:bg-slate-50 hover:text-slate-900 active:scale-[0.98]"
-        >
-          <Download size={14} />
-          <span>Xuất báo cáo</span>
-        </Button>
         {onCreate && (
           <button
             type="button"

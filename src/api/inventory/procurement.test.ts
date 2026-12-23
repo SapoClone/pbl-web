@@ -5,7 +5,7 @@ vi.mock("@/api/axios", () => ({
   gatewayClient: { get: (...args: unknown[]) => get(...args) }
 }))
 
-import { listPurchaseOrderDirectory } from "./procurement"
+import { listPurchaseOrderDirectory, listSupplierDirectory } from "./procurement"
 
 beforeEach(() => {
   get.mockReset()
@@ -31,6 +31,17 @@ describe("purchase-order directory API", () => {
           status: "partially_received"
         }
       }
+    )
+  })
+})
+
+describe("supplier directory API", () => {
+  it("requests a 10-record page with the supplier search query", async () => {
+    await listSupplierDirectory({ page: 2, limit: 10, q: "NCC-01" })
+
+    expect(get).toHaveBeenCalledWith(
+      "/inventory/api/v1/suppliers/directory",
+      { params: { page: 2, limit: 10, q: "NCC-01" } }
     )
   })
 })

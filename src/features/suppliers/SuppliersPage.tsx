@@ -183,6 +183,7 @@ const UNASSIGNED_WAREHOUSE_SCOPE = "unassigned-warehouses"
 const input =
   "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none transition focus:border-[#16866f] focus:ring-4 focus:ring-[#16866f]/10"
 const money = (v: number) => `${v.toLocaleString("vi-VN")} ₫`
+const quantity = (v: string) => v.replace(/\.0+$/, "")
 const date = (v?: string | null) =>
   v ? new Date(v).toLocaleDateString("vi-VN") : "—"
 
@@ -215,11 +216,15 @@ export function SuppliersPage() {
   const [search, setSearch] = useState("")
   const [poStatusFilter, setPoStatusFilter] = useState("ALL")
   const [purchasePage, setPurchasePage] = useState(1)
+  const [supplierPage, setSupplierPage] = useState(1)
   const [supplierForm, setSupplierForm] = useState<"new" | Supplier | null>(
     null
   )
   const [purchaseForm, setPurchaseForm] = useState(false)
   const [receivingPoId, setReceivingPoId] = useState<string | null>(null)
+  const [cancelPurchase, setCancelPurchase] =
+    useState<PurchaseOrderListItem | null>(null)
+  const [cancelReason, setCancelReason] = useState("")
   const [detail, setDetail] = useState<{
     type: "supplier" | "purchase"
     id: string
@@ -227,15 +232,19 @@ export function SuppliersPage() {
   const [error, setError] = useState("")
 
   const suppliers = useQuery({
-    queryKey: ["suppliers", search],
-    queryFn: () => listSuppliers(tab === "suppliers" && search ? search : undefined),
+    queryKey: ["suppliers"],
+    queryFn: () => listSuppliers(),
     enabled: !demo
   })
   const supplierDirectory = useQuery({
-    queryKey: ["supplier-directory", search],
+    queryKey: ["supplier-directory", supplierPage, search],
     queryFn: () =>
-      listSupplierDirectory(tab === "suppliers" && search ? search : undefined),
-    enabled: !demo
+      listSupplierDirectory({
+        page: supplierPage,
+        limit: 10,
+        ...(search.trim() ? { q: search.trim() } : {})
+      }),
+    enabled: !demo && tab === "suppliers"
   })
   const purchaseDirectory = useQuery({
     queryKey: [
@@ -326,15 +335,24 @@ export function SuppliersPage() {
       )
   })
   const purchaseAction = useMutation({
-    mutationFn: ({ kind, id }: { kind: "approve" | "cancel"; id: string }) =>
+    mutationFn: ({
+      kind,
+      id,
+      reason
+    }: {
+      kind: "approve" | "cancel"
+      id: string
+      reason?: string
+    }) =>
       kind === "approve"
         ? approvePurchaseOrder(id)
-        : cancelPurchaseOrder(
-            id,
-            window.prompt("Lý do hủy đơn mua:") ?? undefined
-          ),
-    onSuccess: async () => {
+        : cancelPurchaseOrder(id, reason),
+    onSuccess: async (_data, variables) => {
       setError("")
+      if (variables.kind === "cancel") {
+        setCancelPurchase(null)
+        setCancelReason("")
+      }
       await refresh()
     },
     onError: (e) =>
@@ -347,6 +365,23 @@ export function SuppliersPage() {
     () => (demo ? DEMO_SUPPLIERS : suppliers.data ?? []),
     [demo, suppliers.data]
   )
+  const visibleSuppliers = useMemo(() => {
+    if (demo) {
+      const query = search.trim().toLowerCase()
+      const filtered = supplierList.filter(
+        (supplier) =>
+          !query ||
+          `${supplier.code} ${supplier.name}`
+            .toLowerCase()
+            .includes(query)
+      )
+      return filtered.slice((supplierPage - 1) * 10, supplierPage * 10)
+    }
+    const fullSuppliers = new Map(supplierList.map((supplier) => [supplier.id, supplier]))
+    return (supplierDirectory.data?.data ?? [])
+      .map((supplier) => fullSuppliers.get(supplier.id))
+      .filter((supplier): supplier is Supplier => Boolean(supplier))
+  }, [demo, search, supplierDirectory.data, supplierList, supplierPage])
   const purchaseList = useMemo<PurchaseOrderListItem[]>(
     () => (demo ? DEMO_PURCHASE_ROWS : purchaseDirectory.data?.data ?? []),
     [demo, purchaseDirectory.data]
@@ -384,7 +419,8 @@ export function SuppliersPage() {
   }
 
   // a call still in flight has no value yet: placeholders, never a "0" or "Chưa có dữ liệu"
-  const suppliersLoading = !demo && (suppliers.isLoading || supplierDirectory.isLoading)
+  const suppliersLoading =
+    !demo && (suppliers.isLoading || supplierDirectory.isLoading)
   const purchasesLoading = !demo && purchaseDirectory.isLoading
   const summaryLoading = !demo && purchaseSummary.isLoading
 
@@ -461,7 +497,7 @@ export function SuppliersPage() {
         />
       </div>
 
-      {error && (
+      {error && !cancelPurchase && (
         <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
           {error}
         </p>
@@ -475,6 +511,8 @@ export function SuppliersPage() {
               onClick={() => {
                 setTab("purchases")
                 setPurchasePage(1)
+                setSupplierPage(1)
+                setSearch("")
               }}
             >
               <PackagePlus size={15} /> Đơn mua hàng
@@ -484,6 +522,8 @@ export function SuppliersPage() {
               onClick={() => {
                 setTab("suppliers")
                 setPurchasePage(1)
+                setSupplierPage(1)
+                setSearch("")
               }}
             >
               <Truck size={15} /> Nhà cung cấp
@@ -515,6 +555,7 @@ export function SuppliersPage() {
                 onChange={(e) => {
                   setSearch(e.target.value)
                   setPurchasePage(1)
+                  setSupplierPage(1)
                 }}
                 placeholder={
                   tab === "suppliers"
@@ -528,22 +569,70 @@ export function SuppliersPage() {
         </div>
 
         {tab === "suppliers" ? (
-          <SupplierRows
-            loading={suppliersLoading}
-            rows={
-              demo && search
-                ? supplierList.filter((s) =>
-                    `${s.code} ${s.name}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase())
-                  )
-                : supplierList
-            }
-            pending={action.isPending}
-            detail={(x) => setDetail({ type: "supplier", id: x.id })}
-            edit={setSupplierForm}
-            act={(kind, row) => action.mutate({ kind, row })}
-          />
+          <>
+            {!demo && supplierDirectory.isError && (
+              <p role="alert" className="m-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
+                {apiError(supplierDirectory.error)}
+              </p>
+            )}
+            <SupplierRows
+              loading={suppliersLoading}
+              rows={visibleSuppliers}
+              pending={action.isPending}
+              detail={(x) => setDetail({ type: "supplier", id: x.id })}
+              edit={setSupplierForm}
+              act={(kind, row) => action.mutate({ kind, row })}
+            />
+            {(() => {
+              const filteredDemoCount = demo
+                ? supplierList.filter((supplier) => {
+                    const query = search.trim().toLowerCase()
+                    return (
+                      !query ||
+                      `${supplier.code} ${supplier.name}`
+                        .toLowerCase()
+                        .includes(query)
+                    )
+                  }).length
+                : supplierDirectory.data?.pagination.totalRecords ?? 0
+              const totalPages = demo
+                ? Math.max(1, Math.ceil(filteredDemoCount / 10))
+                : supplierDirectory.data?.pagination.totalPages ?? 0
+              return totalPages > 1 ? (
+                <nav
+                  aria-label="Phân trang nhà cung cấp"
+                  className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-600"
+                >
+                  <span>
+                    Trang <b className="text-[#163d36]">{supplierPage}</b> / {totalPages} · 10 nhà cung cấp mỗi trang ·{" "}
+                    {filteredDemoCount} nhà cung cấp
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={supplierPage <= 1 || supplierDirectory.isFetching}
+                      onClick={() => setSupplierPage((page) => page - 1)}
+                    >
+                      Trang trước
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        supplierPage >= totalPages || supplierDirectory.isFetching
+                      }
+                      onClick={() => setSupplierPage((page) => page + 1)}
+                    >
+                      Trang sau
+                    </Button>
+                  </div>
+                </nav>
+              ) : null
+            })()}
+          </>
         ) : (
           <>
             {purchaseDirectory.isError && (
@@ -559,7 +648,12 @@ export function SuppliersPage() {
               detail={(x) => setDetail({ type: "purchase", id: x.id })}
               onOpenReceive={(x) => setReceivingPoId(x.id)}
               onApprove={(id) => purchaseAction.mutate({ kind: "approve", id })}
-              onCancel={(id) => purchaseAction.mutate({ kind: "cancel", id })}
+              onCancel={(row) => {
+                purchaseAction.reset()
+                setError("")
+                setCancelReason("")
+                setCancelPurchase(row)
+              }}
             />
             {!demo &&
               purchaseDirectory.data &&
@@ -628,6 +722,77 @@ export function SuppliersPage() {
             await refresh()
           }}
         />
+      )}
+
+      {cancelPurchase && (
+        <Modal
+          title={`Hủy đơn mua ${cancelPurchase.code}`}
+          close={() => {
+            if (purchaseAction.isPending) return
+            setCancelPurchase(null)
+            setCancelReason("")
+            setError("")
+            purchaseAction.reset()
+          }}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              const reason = cancelReason.trim()
+              if (!reason) return
+              purchaseAction.mutate({
+                kind: "cancel",
+                id: cancelPurchase.id,
+                reason
+              })
+            }}
+            className="space-y-4"
+          >
+            <label
+              htmlFor="purchase-cancel-reason"
+              className="block text-sm font-medium text-slate-700"
+            >
+              Lý do hủy <span className="text-red-600">*</span>
+              <textarea
+                id="purchase-cancel-reason"
+                required
+                maxLength={300}
+                rows={4}
+                value={cancelReason}
+                onChange={(event) => setCancelReason(event.target.value)}
+                placeholder="Nhập lý do hủy đơn mua..."
+                className={`${input} h-auto min-h-24 resize-y py-2`}
+              />
+            </label>
+            {purchaseAction.isError && (
+              <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+                {apiError(purchaseAction.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 border-t pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={purchaseAction.isPending}
+                onClick={() => {
+                  setCancelPurchase(null)
+                  setCancelReason("")
+                  setError("")
+                  purchaseAction.reset()
+                }}
+              >
+                Quay lại
+              </Button>
+              <Button
+                type="submit"
+                disabled={!cancelReason.trim() || purchaseAction.isPending}
+                className="bg-red-600 text-white hover:bg-red-700"
+              >
+                {purchaseAction.isPending ? "Đang hủy..." : "Xác nhận hủy"}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {receivingPoId && receivingPurchaseOrder && (
@@ -758,7 +923,7 @@ function SupplierRows({
               <td>{x.address ?? "—"}</td>
               <td>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${
                     statusBadgeClass[x.status] ?? "bg-slate-100 text-slate-600"
                   }`}
                 >
@@ -814,7 +979,7 @@ function PurchaseRows({
   detail: (x: PurchaseOrderListItem) => void
   onOpenReceive: (x: PurchaseOrderListItem) => void
   onApprove: (id: string) => void
-  onCancel: (id: string) => void
+  onCancel: (x: PurchaseOrderListItem) => void
 }) {
   const branchNames = new Map(branches.map((x) => [x.id, x.name]))
   return (
@@ -900,7 +1065,7 @@ function PurchaseRows({
                       size="sm"
                       variant="ghost"
                       disabled={pending}
-                      onClick={() => onCancel(x.id)}
+                      onClick={() => onCancel(x)}
                     >
                       Hủy
                     </Button>
@@ -1732,7 +1897,7 @@ function ReceivePurchaseModal({
                 <label className="text-xs font-medium text-slate-600">
                   SL nhận đợt này
                   <input
-                    className={input}
+                    className={`${input} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                     type="number"
                     min="0"
                     max={rem}
@@ -1896,9 +2061,9 @@ function Detail({
                 {po!.items.map((x) => (
                   <tr key={x.id}>
                     <td>{names.get(x.skuId) ?? x.skuId}</td>
-                    <td>{x.orderedQty}</td>
-                    <td>{x.receivedQty}</td>
-                    <td>{x.remainingQty}</td>
+                    <td>{quantity(x.orderedQty)}</td>
+                    <td>{quantity(x.receivedQty)}</td>
+                    <td>{quantity(x.remainingQty)}</td>
                     <td className="whitespace-nowrap">{x.unitName || "—"}</td>
                     <td className="whitespace-nowrap">{money(x.unitCost)}</td>
                     <td className="whitespace-nowrap">
