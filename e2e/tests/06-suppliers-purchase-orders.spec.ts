@@ -1,7 +1,8 @@
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 import { gw } from "../support/api"
 import { branches, catalog, suppliers, vnd } from "../support/data"
 import { asOwner, expect, settled, test } from "../support/fixtures"
+import { pickVariants } from "../support/forms"
 
 /**
  * Flows F06.1 - F06.4 of flows/FLOWS.md, section 6 of flows/UI-INVENTORY.md: the supplier "Công ty TNHH Nông sản
@@ -151,14 +152,17 @@ async function readRobustaOnHand(refs: { warehouseId: string; skuId: string }): 
   return row ? Number(row.onHandQty) : 0
 }
 
+async function chooseSupplier(form: Locator) {
+  await form.getByRole("combobox", { name: /^Nhà cung cấp/ }).fill(suppliers.caudat.code)
+  await form.getByRole("option", { name: new RegExp(suppliers.caudat.code) }).click()
+}
+
 /** Create one brand-new PO through the UI; its code comes from the POST response, so re-runs never match an old row. */
 async function createRobustaPo(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Tạo đơn mua", exact: true }).click()
   const form = modal(page, "Tạo đơn mua hàng (PO)")
   await expect(form).toBeVisible()
-  await form.getByRole("combobox", { name: /^Nhà cung cấp/ }).selectOption({
-    label: `${suppliers.caudat.name} (${suppliers.caudat.code})`,
-  })
+  await chooseSupplier(form)
   await form.getByRole("combobox", { name: /^Chi nhánh/ }).selectOption({
     label: `${branches.main.name} (${branches.main.code})`,
   })
@@ -166,12 +170,7 @@ async function createRobustaPo(page: Page): Promise<string> {
     label: `${branches.main.name} (${branches.main.code})`,
   })
   await form.getByPlaceholder("Điều khoản giao hàng, chiết khấu...").fill(suppliers.purchaseOrderNote)
-  const productInput = form.getByRole("combobox", { name: /^Sản phẩm #1/ })
-  await productInput.fill(catalog.products.robusta.sku)
-  await form.getByRole("option", { name: new RegExp(catalog.products.robusta.sku) }).click()
-  await form.getByRole("spinbutton", { name: /^Số lượng/ }).fill(String(PO_QTY))
-  // Selecting the product pre-fills 65% of its retail price; the flow's 150.000 must be typed explicitly.
-  await form.getByRole("spinbutton", { name: /^Đơn giá nhập/ }).fill(String(PO_UNIT_COST))
+  await pickVariants(form, [{ product: catalog.products.robusta, qty: PO_QTY, cost: PO_UNIT_COST }], "Đơn giá")
   await expect(form.getByText(vnd(PO_TOTAL))).toBeVisible()
 
   const response = page.waitForResponse(
@@ -370,7 +369,22 @@ test("F06.2 A PO of 20 Robusta is drafted with a 3.000.000 total, then approved"
     await expect(row).toContainText(branches.main.name)
     await expect(row).toContainText(vnd(PO_TOTAL))
     await expect(row).toContainText("Nháp")
-    await expect(row).toContainText("1 dòng hàng")
+    // the row shows how much of the ordered quantity has arrived, not the lines
+    await expect(row).toContainText(`0 / ${PO_QTY}`)
+  })
+
+  await step("The detail dialog lists its one line: 20 Robusta at 150.000 VND", async () => {
+    await poRow(page, code).getByRole("button", { name: code, exact: true }).click()
+    const detail = modal(page, "Chi tiết đơn mua")
+    await expect(detail).toContainText(code)
+    const lines = detail.locator("tbody").getByRole("row")
+    await expect(lines).toHaveCount(1)
+    await expect(lines).toContainText(catalog.products.robusta.name)
+    await expect(lines.getByRole("cell").nth(1)).toHaveText(String(PO_QTY))
+    await expect(lines).toContainText(vnd(PO_UNIT_COST))
+    // the header's close button has only an icon
+    await detail.getByRole("button").first().click()
+    await expect(detail).toHaveCount(0)
   })
 
   await step("'Duyệt' approves it: 'Đã duyệt', listed under the 'Chờ nhận' filter", async () => {
@@ -436,29 +450,22 @@ test("F06.4 A PO with no product line is refused before anything is created", as
     await page.getByRole("button", { name: "Tạo đơn mua", exact: true }).click()
     const form = modal(page, "Tạo đơn mua hàng (PO)")
     await expect(form).toBeVisible()
-    await expect(form.getByRole("combobox", { name: /^Sản phẩm #1/ })).toHaveValue("")
+    await expect(form.getByRole("combobox", { name: "Tìm sản phẩm" })).toHaveValue("")
   })
 
   await step("Submit: the form refuses it with a validation message and sends no PO", async () => {
     const form = modal(page, "Tạo đơn mua hàng (PO)")
     await form.getByRole("button", { name: "Tạo đơn mua", exact: true }).click()
     await expect(form).toBeVisible()
-    // UX finding: the line inputs carry `required`, so the browser blocks the submit before the app's own
-    // "Vui lòng chọn sản phẩm, số lượng (>0) và đơn giá hợp lệ cho mọi dòng." can render. The user still gets a
-    // validation message on the focused control, and no document is created.
     expect((await validationMessage()).length).toBeGreaterThan(0)
     expect(posts).toBe(0)
   })
 
   await step("Choosing a supplier but still no product is refused as well", async () => {
     const form = modal(page, "Tạo đơn mua hàng (PO)")
-    await form.getByRole("combobox", { name: /^Nhà cung cấp/ }).selectOption({
-      label: `${suppliers.caudat.name} (${suppliers.caudat.code})`,
-    })
-    await form.getByRole("spinbutton", { name: /^Đơn giá nhập/ }).fill(String(PO_UNIT_COST))
+    await chooseSupplier(form)
     await form.getByRole("button", { name: "Tạo đơn mua", exact: true }).click()
-    await expect(form).toBeVisible()
-    expect((await validationMessage()).length).toBeGreaterThan(0)
+    await expect(form.getByText("Vui lòng nhập số lượng cho ít nhất một phân loại.")).toBeVisible()
     expect(posts).toBe(0)
   })
 

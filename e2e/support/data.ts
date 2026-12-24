@@ -41,10 +41,15 @@ export const branches = {
   // The branch the backend creates together with the store
   main: { name: "Chi nhánh chính", code: "CN01", newAddress: "168 Nguyễn Văn Cừ, Quận 1, TP. Hồ Chí Minh" },
   second: { name: "Chi nhánh Quận 3", code: "CN-Q3", address: "88 Võ Văn Tần, Quận 3", phone: "+84283930111" },
+  // One branch more than the Free plan allows
+  third: { name: "Chi nhánh Thủ Đức", code: "CN-TD" },
 }
 
-/** What the local stack's seed gives the Free plan (pbl-api default-plans.ts). Production's Free plan was changed by hand. */
-export const freePlan = { name: "Free", branches: 1, users: 3, products: 100, storageGb: 1 }
+/**
+ * The Free plan of the local stack (table platform.plan). It was synced by hand with production's, so it differs from
+ * the seed in pbl-api default-plans.ts (1 branch, 3 users, 1 GB).
+ */
+export const freePlan = { name: "Free", branches: 2, users: 5, products: 100, storageGb: 0.5 }
 
 export const catalog = {
   category: "Cà phê rang xay",

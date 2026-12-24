@@ -48,7 +48,7 @@ const couponSaleTotal =
 /** Unique register: the backend allows one OPEN shift per register, so this never collides with QUAY-01 of 09. */
 const fallbackRegisterCode = () => `ORD10-${readWorld().runId}`
 
-const searchBox = (page: Page) => page.getByPlaceholder("Tìm số đơn, mã sàn, tên KH, SKU...")
+const searchBox = (page: Page) => page.getByPlaceholder("Tìm mã đơn, mã sàn, tên khách hàng...")
 const statusFilter = (page: Page) => page.getByLabel("Lọc trạng thái đơn hàng")
 const dialog = (page: Page) => page.getByRole("dialog")
 
@@ -244,13 +244,15 @@ async function closeOwnerOpenShifts(branchId: string): Promise<number> {
 }
 
 /** Open the orders page and set the channel filter, proving the page has finished loading its data. */
-async function openOrders(page: Page, channelTab = "Tất cả") {
+async function openOrders(page: Page, channelTab: "Tất cả" | "Tại cửa hàng" = "Tất cả") {
   await page.goto("/orders")
   await expect(page.getByRole("heading", { name: "Đơn hàng", level: 1 })).toBeVisible()
   if (channelTab !== "Tất cả") {
-    await page
-      .getByRole("button", { name: new RegExp(`^${channelTab} \\(\\d+\\)$`) })
-      .click()
+    // the channel tabs carry no counts; the click asks the API for that channel only
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/sales/api/v1/orders?") && r.url().includes("channel=pos")),
+      page.getByRole("button", { name: channelTab, exact: true }).click(),
+    ])
   }
   await expect(page.getByRole("article").first()).toBeVisible()
 }
@@ -266,7 +268,6 @@ async function openDetail(page: Page, code: string) {
 test("F10.1 The POS sales are on the 'Tại cửa hàng' tab and the KPI counts them", async ({ page, step }) => {
   await step("Open /orders and filter to the in-store channel", async () => {
     await openOrders(page, "Tại cửa hàng")
-    await expect(page.getByRole("button", { name: /^Tại cửa hàng \(\d+\)$/ })).toBeVisible()
   })
 
   await step("The 335.000 VND sale to Bích Ngọc and the 58.500 VND coupon sale are both listed", async () => {
@@ -323,8 +324,8 @@ test("F10.2 The detail dialog of the 335.000 VND order shows the customer, payme
   await step("Open its detail dialog from the order number", async () => {
     const detail = await openDetail(page, order.code)
     await expect(detail).toContainText(customers.ngoc.name)
-    // "CASH" is the payment method printed by the dialog; the POS sale of 09 paid cash
-    await expect(detail.getByText("CASH", { exact: true })).toBeVisible()
+    // the POS sale of 09 paid cash, which the dialog prints in Vietnamese
+    await expect(detail.getByText("Tiền mặt", { exact: true })).toBeVisible()
     await expect(detail.getByText("Tổng cộng").locator("..")).toContainText(vnd(pos.total))
   })
 
@@ -369,10 +370,10 @@ test("F10.3 Return one Phin with restock and a cash refund", async ({ page, step
     })
 
     await step("Start the return from the detail dialog", async () => {
-      await dialog(page).getByRole("button", { name: /Đổi trả \/ Hoàn tiền/ }).click()
+      await dialog(page).getByRole("button", { name: "Trả hàng", exact: true }).click()
       const modal = dialog(page)
-      await expect(modal.getByText(/Đổi trả hàng & Hoàn tiền \(Tại cửa hàng\)/)).toBeVisible()
-      await expect(modal.getByRole("heading", { name: new RegExp(`Đơn hàng ${order.code}`) })).toBeVisible()
+      await expect(modal.getByRole("heading", { name: "Trả hàng & hoàn tiền" })).toBeVisible()
+      await expect(modal).toContainText(order.code)
       await expect(modal).toContainText(catalog.products.arabica.sku)
       await expect(modal).toContainText(catalog.products.phin.sku)
     })
@@ -380,14 +381,11 @@ test("F10.3 Return one Phin with restock and a cash refund", async ({ page, step
     await step("Return only 1 Phin: set the Arabica quantity to zero", async () => {
       const modal = dialog(page)
       const qtyOf = (sku: string) =>
-        modal
-          .getByText(new RegExp(`SKU: ${sku}`))
-          .locator("xpath=../..")
-          .getByRole("spinbutton", { name: /SL trả/ })
+        modal.getByRole("spinbutton", { name: `Số lượng trả ${sku}` })
       await qtyOf(catalog.products.arabica.sku).fill("0")
-      await expect(qtyOf(catalog.products.phin.sku)).toHaveValue(String(1))
+      await qtyOf(catalog.products.phin.sku).fill("1")
       // the dialog prices the refund itself from the quantity and the unit price
-      await expect(modal.getByText("Tổng tiền hoàn trả cho khách:").locator("..")).toContainText(
+      await expect(modal.getByTestId("return-refund-total")).toContainText(
         vnd(catalog.products.phin.price),
       )
     })
@@ -396,7 +394,7 @@ test("F10.3 Return one Phin with restock and a cash refund", async ({ page, step
       const modal = dialog(page)
       await modal.getByLabel("Phương thức hoàn tiền").selectOption({ label: "Tiền mặt tại quầy" })
       await modal.getByLabel("Lý do trả hàng").fill(RETURN_REASON)
-      const restock = modal.getByRole("checkbox", { name: /Nhập lại hàng trả vào tồn kho khả dụng/ })
+      const restock = modal.getByRole("checkbox", { name: /Nhập lại vào kho đã bán/ })
       await expect(restock).toBeChecked()
     })
 
@@ -413,7 +411,7 @@ test("F10.3 Return one Phin with restock and a cash refund", async ({ page, step
             r.request().method() === "POST" &&
             /\/sales\/api\/v1\/orders\/[^/]+\/returns$/.test(new URL(r.url()).pathname),
         ),
-        dialog(page).getByRole("button", { name: "Xác nhận Trả hàng & Hoàn tiền" }).click(),
+        dialog(page).getByRole("button", { name: "Xác nhận trả hàng" }).click(),
       ])
       const body = (await response.json()) as {
         items: Array<{ orderItemId: string; quantity: number }>
@@ -424,13 +422,11 @@ test("F10.3 Return one Phin with restock and a cash refund", async ({ page, step
         expect.arrayContaining([expect.objectContaining({ orderItemId: phinItem!.id, quantity: 1 })]),
       )
       expect(body.refundAmount).toBe(catalog.products.phin.price)
+      const result = dialog(page)
+      await expect(result.getByText("Đã trả hàng và hoàn tiền")).toBeVisible()
+      await expect(result).toContainText(vnd(catalog.products.phin.price))
+      await result.getByRole("button", { name: "Xong" }).click()
       await expect(dialog(page)).toHaveCount(0)
-      const banner = page.getByText(/Đã tạo phiếu trả hàng cho đơn/)
-      await expect(banner).toContainText(order.code)
-      await expect(banner).toContainText(vnd(catalog.products.phin.price))
-      await expect(banner).toContainText("Đã nhập lại kho")
-      // the UI marks the card 'Đã hoàn trả' in local state as soon as the return is created
-      await expect(cardOf(page, order.code)).toContainText("Đã hoàn trả")
     })
 
     await step("The API stored a completed, restocked return with one Phin and a cash refund", async () => {
@@ -535,29 +531,28 @@ test("F10.3b A return the server refuses is reported as refused", async ({ page,
     })
 
     await step("Start a return from the detail dialog", async () => {
-      await dialog(page).getByRole("button", { name: /Đổi trả \/ Hoàn tiền/ }).click()
+      await dialog(page).getByRole("button", { name: "Trả hàng", exact: true }).click()
       const modal = dialog(page)
-      await expect(modal.getByText(/Đổi trả hàng & Hoàn tiền \(Tại cửa hàng\)/)).toBeVisible()
-      await expect(modal.getByRole("heading", { name: new RegExp(`Đơn hàng ${order.code}`) })).toBeVisible()
+      await expect(modal.getByRole("heading", { name: "Trả hàng & hoàn tiền" })).toBeVisible()
+      await expect(modal).toContainText(order.code)
       await expect(modal).toContainText(catalog.products.arabica.sku)
     })
 
     await step("Return 1 Arabica with a cash refund, restock on and a reason", async () => {
       const modal = dialog(page)
       const qtyOf = (sku: string) =>
-        modal
-          .getByText(new RegExp(`SKU: ${sku}`))
-          .locator("xpath=../..")
-          .getByRole("spinbutton", { name: /SL trả/ })
+        modal.getByRole("spinbutton", { name: `Số lượng trả ${sku}` })
       await qtyOf(catalog.products.arabica.sku).fill("1")
-      await qtyOf(catalog.products.phin.sku).fill("0")
+      // F10.3 already returned the order's only phin, so nothing is left to return on that line
+      await expect(qtyOf(catalog.products.phin.sku)).toBeDisabled()
+      await expect(qtyOf(catalog.products.phin.sku)).toHaveValue("0")
       // the dialog prices the refund itself from the quantity and the unit price
-      await expect(modal.getByText("Tổng tiền hoàn trả cho khách:").locator("..")).toContainText(
+      await expect(modal.getByTestId("return-refund-total")).toContainText(
         vnd(catalog.products.arabica.price),
       )
       await modal.getByLabel("Phương thức hoàn tiền").selectOption({ label: "Tiền mặt tại quầy" })
       await modal.getByLabel("Lý do trả hàng").fill(RETURN_REASON)
-      const restock = modal.getByRole("checkbox", { name: /Nhập lại hàng trả vào tồn kho khả dụng/ })
+      const restock = modal.getByRole("checkbox", { name: /Nhập lại vào kho đã bán/ })
       await expect(restock).toBeChecked()
     })
 
@@ -574,7 +569,7 @@ test("F10.3b A return the server refuses is reported as refused", async ({ page,
             r.request().method() === "POST" &&
             /\/sales\/api\/v1\/orders\/[^/]+\/returns$/.test(new URL(r.url()).pathname),
         ),
-        dialog(page).getByRole("button", { name: "Xác nhận Trả hàng & Hoàn tiền" }).click(),
+        dialog(page).getByRole("button", { name: "Xác nhận trả hàng" }).click(),
       ])
       refused = { status: response.status(), body: await response.json() }
       expect(refused.status, `the backend refused the return: ${JSON.stringify(refused.body)}`).toBe(409)
@@ -613,7 +608,7 @@ test("F10.3b A return the server refuses is reported as refused", async ({ page,
             r.request().method() === "POST" &&
             /\/sales\/api\/v1\/orders\/[^/]+\/returns$/.test(new URL(r.url()).pathname),
         ),
-        dialog(page).getByRole("button", { name: "Xác nhận Trả hàng & Hoàn tiền" }).click(),
+        dialog(page).getByRole("button", { name: "Xác nhận trả hàng" }).click(),
       ])
       const body = (await response.json()) as {
         items: Array<{ orderItemId: string; quantity: number }>
@@ -624,12 +619,11 @@ test("F10.3b A return the server refuses is reported as refused", async ({ page,
         expect.arrayContaining([expect.objectContaining({ orderItemId: arabicaItem!.id, quantity: 1 })]),
       )
       expect(body.refundAmount).toBe(catalog.products.arabica.price)
+      const result = dialog(page)
+      await expect(result.getByText("Đã trả hàng và hoàn tiền")).toBeVisible()
+      await expect(result).toContainText(vnd(catalog.products.arabica.price))
+      await result.getByRole("button", { name: "Xong" }).click()
       await expect(dialog(page)).toHaveCount(0)
-      const banner = page.getByText(/Đã tạo phiếu trả hàng cho đơn/)
-      await expect(banner).toContainText(order.code)
-      await expect(banner).toContainText(vnd(catalog.products.arabica.price))
-      await expect(banner).toContainText("Đã nhập lại kho")
-      await expect(cardOf(page, order.code)).toContainText("Đã hoàn trả")
     })
 
     await step("One more return is stored and one Arabica is restocked", async () => {

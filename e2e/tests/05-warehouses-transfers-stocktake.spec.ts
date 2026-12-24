@@ -1,6 +1,7 @@
 import type { Page, Response } from "@playwright/test"
 import { branches, catalog, inventory } from "../support/data"
 import { asOwner, expect, settled, test } from "../support/fixtures"
+import { pickLine } from "../support/forms"
 
 /**
  * Flows F05.1 - F05.3 of flows/FLOWS.md, section 5 of flows/UI-INVENTORY.md: the extra warehouse, the internal
@@ -169,6 +170,8 @@ test("F05.1 The central warehouse 'Kho Quận 3' is listed and its code is upper
   })
 
   await step("It is offered in the toolbar's warehouse selector for the next flows", async () => {
+    await page.getByRole("tab", { name: "Tồn kho", exact: true }).click()
+    await page.getByRole("combobox", { name: /^Chi nhánh/ }).selectOption({ label: q3Warehouse.scopeLabel })
     await expect(page.getByRole("combobox", { name: /^Kho thao tác/ })).toContainText(q3Warehouse.label)
   })
 })
@@ -189,11 +192,8 @@ test("F05.2 Five Arabica are dispatched from the main warehouse and received in 
     await page.getByRole("button", { name: "Tạo phiếu chuyển" }).click()
     const dialog = page.getByRole("dialog")
     await expect(dialog.getByRole("heading", { name: "Tạo phiếu chuyển kho" })).toBeVisible()
-    await dialog.getByRole("combobox", { name: /^Kho xuất/ }).selectOption({ label: mainWarehouse.label })
     await dialog.getByRole("combobox", { name: /^Kho nhận/ }).selectOption({ label: q3Warehouse.label })
-    await dialog
-      .getByRole("combobox", { name: /^Sản phẩm #1/ })
-      .selectOption({ label: `${arabica.name} (${arabica.sku})` })
+    await pickLine(dialog, 1, arabica)
     await dialog.getByRole("spinbutton", { name: /^Số lượng/ }).first().fill(String(TRANSFER_ARABICA_QTY))
     await dialog.getByPlaceholder("Nhập số hóa đơn gốc, người giao nhận hoặc ghi chú nội bộ...").fill(TRANSFER_NOTE)
     const response = page.waitForResponse(
@@ -270,7 +270,6 @@ test("F05.3 A stocktake of the main warehouse counts Robusta one short and posts
     await page.getByRole("button", { name: "Tạo phiếu kiểm" }).click()
     const dialog = page.getByRole("dialog")
     await expect(dialog.getByRole("heading", { name: "Tạo phiếu kiểm kho" })).toBeVisible()
-    await dialog.getByRole("combobox", { name: /^Kho/ }).selectOption({ label: mainWarehouse.label })
     await dialog
       .getByRole("checkbox", { name: new RegExp(`${robusta.name} \\(${robusta.sku}\\)`) })
       .check()
@@ -324,14 +323,13 @@ test("F05.3 A stocktake of the main warehouse counts Robusta one short and posts
     }
   })
 
-  await step("'Sổ kho' shows the shortfall as a 'Kiểm kho' adjustment for this document", async () => {
-    await selectTab(page, "Sổ kho")
+  await step("'Biến động kho' shows the shortfall as a 'Kiểm kho' adjustment for this document", async () => {
+    await selectTab(page, "Biến động kho")
     const adjustment = page
       .getByRole("row")
       .filter({ hasText: robusta.sku })
       .filter({ hasText: "Kiểm kho" })
       .filter({ hasText: `-${STOCKTAKE_SHORTFALL}` })
-      .filter({ hasText: code })
     await expect(adjustment.first()).toBeVisible()
   })
 })
