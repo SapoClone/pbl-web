@@ -1963,6 +1963,8 @@ export function ChannelsPage() {
         <LazadaConnectionModal
           branches={branches}
           warehouses={warehouses}
+          warehousesLoading={!isDemo && warehousesQuery.isLoading}
+          warehousesError={!isDemo && warehousesQuery.isError}
           defaultProvider={connectModalProvider}
           pending={actionMutation.isPending}
           error={actionMutation.isError ? errorMessage : ""}
@@ -1975,6 +1977,8 @@ export function ChannelsPage() {
         <WooCommerceConnectModal
           branches={branches}
           warehouses={warehouses}
+          warehousesLoading={!isDemo && warehousesQuery.isLoading}
+          warehousesError={!isDemo && warehousesQuery.isError}
           isDemo={isDemo}
           connection={wooEditConn}
           onClose={() => setWooModalOpen(false)}
@@ -2042,6 +2046,8 @@ export function ChannelsPage() {
         <ConnectionSyncConfigModal
           connection={syncConfigConn}
           warehouses={warehouses}
+          warehousesLoading={!isDemo && warehousesQuery.isLoading}
+          warehousesError={!isDemo && warehousesQuery.isError}
           pending={actionMutation.isPending}
           onClose={() => setSyncConfigConn(null)}
           onSave={handleSaveSyncConfig}
