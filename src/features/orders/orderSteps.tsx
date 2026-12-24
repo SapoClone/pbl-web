@@ -108,7 +108,7 @@ export function OrderStepper({
   return (
     <ol
       aria-label={`Tiến trình đơn hàng: ${STEP_LABEL[step]}`}
-      className={`flex items-center ${compact ? "gap-0.5" : "gap-1"}`}
+      className={`flex items-center ${compact ? "gap-0.5" : "flex-wrap gap-1"}`}
     >
       {MILESTONES.map((milestone, index) => {
         const done = currentIndex === -1 || index < currentIndex

@@ -121,45 +121,6 @@ const COUPON_PRESETS: Record<string, { label: string; percent?: number; amount?:
   OMNI20K: { label: "Ưu đãi tại quầy 20.000 ₫", amount: 20000 }
 }
 
-const FALLBACK_IMAGES_BY_SKU: Record<string, string> = {
-  "POLO-CM-DEN-M":
-    "https://vn-live.slatic.net/p/f02fee0eec4b0e5fff451a98f3c55ceb.png",
-  "POLO-CM-DEN-L":
-    "https://vn-live.slatic.net/p/f02fee0eec4b0e5fff451a98f3c55ceb.png",
-  "POLO-CM-NAVY-XL":
-    "https://vn-live.slatic.net/p/b9be4fd0a80bd1d0abacaa129ca4b3c0.jpg",
-  "SOMI-VT-TRANG-M":
-    "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=600&q=80",
-  "SOMI-VT-XANH-L":
-    "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=600&q=80",
-  "JEAN-RT-NAVY-M":
-    "https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=600&q=80",
-  "JEAN-RT-DEN-L":
-    "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=600&q=80",
-  "THUN-YD-TRANG-S":
-    "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=600&q=80",
-  "THUN-YD-HONG-M":
-    "https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?auto=format&fit=crop&w=600&q=80",
-  "DAM-RT-BE-S":
-    "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=600&q=80",
-  "DAM-RT-DEN-M":
-    "https://images.unsplash.com/photo-1539008835657-9e8e9680c956?auto=format&fit=crop&w=600&q=80",
-  "KHOAC-YD-NAVY-L":
-    "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=600&q=80",
-  "BALO-CV-DEN-FS":
-    "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=600&q=80",
-  "TLUNG-OW-DEN-FS":
-    "https://images.unsplash.com/photo-1624222247344-550fb60583dc?auto=format&fit=crop&w=600&q=80",
-  "SOMI-LN-BE-L":
-    "https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=600&q=80",
-  "KAKI-OW-BE-L":
-    "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?auto=format&fit=crop&w=600&q=80",
-  "BLAZER-RT-DEN-M":
-    "https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=600&q=80",
-  "TUI-TTV-KEM-FS":
-    "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=600&q=80"
-}
-
 const DEFAULT_THUMBNAILS = [
   "https://vn-live.slatic.net/p/f02fee0eec4b0e5fff451a98f3c55ceb.png",
   "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=600&q=80",
@@ -333,7 +294,7 @@ export function PosPage() {
 
     const liveVariants = variantsQuery.data ?? []
     if (liveVariants.length > 0) {
-      return liveVariants.map((variant, idx) => {
+      return liveVariants.map((variant) => {
         const stockVal = availabilityBySku[variant.skuCode]
         const displayName =
           variant.label && !variant.name.includes(variant.label)
@@ -344,10 +305,7 @@ export function PosPage() {
           sku: variant.skuCode,
           name: displayName,
           barcode: variant.barcode,
-          imageUrl:
-            variant.imageUrl ??
-            FALLBACK_IMAGES_BY_SKU[variant.skuCode] ??
-            DEFAULT_THUMBNAILS[idx % DEFAULT_THUMBNAILS.length],
+          imageUrl: variant.imageUrl,
           unitPrice: variant.price,
           available:
             stockVal !== undefined
@@ -362,13 +320,10 @@ export function PosPage() {
     const stockItems = stockQuery.data?.data ?? allStockQuery.data?.data ?? []
     return stockItems
       .filter((s) => Boolean(s.sku))
-      .map((s, idx) => ({
+      .map((s) => ({
         sku: s.sku!,
         name: s.name ?? s.sku!,
         barcode: s.barcode,
-        imageUrl:
-          FALLBACK_IMAGES_BY_SKU[s.sku!] ??
-          DEFAULT_THUMBNAILS[idx % DEFAULT_THUMBNAILS.length],
         unitPrice: 299000,
         available: s.available
       }))
