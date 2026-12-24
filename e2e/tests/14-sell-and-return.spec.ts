@@ -339,3 +339,27 @@ test("F14.9 A return the gateway gave up on still shows its result", async ({ pa
   await shot(page, "14-return-after-timeout")
   expect(await onHand(branchId)).toBe(start + 1)
 })
+
+test("F14.10 A sale the gateway gave up on is finished, never sold twice", async ({ page }) => {
+  await ensureStock(branchId, product.sku, 5)
+  start = await onHand(branchId)
+  await page.goto("/pos")
+  await settled(page)
+  await page.getByPlaceholder(/Tìm tên sản phẩm, mã SKU/).fill(product.sku)
+  await page.getByRole("button", { name: new RegExp(product.sku) }).click()
+  await shot(page, "15-pos-coupon-field")
+  // the server does the work, but the first answer that comes back is a gateway timeout
+  const keys: string[] = []
+  await page.route("**/pos/checkout", async (route) => {
+    if (route.request().method() !== "POST") return route.continue()
+    keys.push(route.request().headers()["idempotency-key"])
+    const response = await route.fetch()
+    await route.fulfill(keys.length === 1 ? { response, status: 504, body: "" } : { response })
+  })
+  await page.getByRole("button", { name: /^Thanh toán và tạo đơn/ }).click()
+  await expect(page.getByRole("heading", { name: /Hóa đơn bán lẻ K80/ })).toBeVisible()
+  await shot(page, "16-receipt-after-timeout")
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBe(keys[1])
+  await expect.poll(() => onHand(branchId)).toBe(start - 1)
+})

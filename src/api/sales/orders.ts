@@ -1,5 +1,5 @@
 import { gatewayClient } from "@/api/axios"
-import { apiErrorCode } from "@/api/error-code"
+import { apiErrorCode, gotNoAnswer } from "@/api/error-code"
 
 export type OrderApiItem = {
   id?: string
@@ -435,13 +435,34 @@ export type PosCheckoutResult = {
 }
 
 /** The POS sale: stock, payment and the drawer in one call (a retry with the same key returns the first sale) */
+/** The last sale whose answer never came: paying for the same cart again must finish it, not sell twice */
+let unanswered: { body: string; key: string } | null = null
+
+/**
+ * The gateway stops waiting after 15 seconds while the server finishes the sale. One sale keeps one idempotency key,
+ * so asking again returns that same sale.
+ */
 export const posCheckout = async (input: PosCheckoutInput) => {
-  const { data } = await gatewayClient.post<PosCheckoutResult>(
-    "/sales/api/v1/pos/checkout",
-    input,
-    { headers: { "Idempotency-Key": crypto.randomUUID() } }
-  )
-  return data
+  const body = JSON.stringify(input)
+  const key = unanswered?.body === body ? unanswered.key : crypto.randomUUID()
+  unanswered = null
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const { data } = await gatewayClient.post<PosCheckoutResult>(
+        "/sales/api/v1/pos/checkout",
+        input,
+        { headers: { "Idempotency-Key": key } }
+      )
+      return data
+    } catch (error) {
+      if (!gotNoAnswer(error)) throw error
+      if (attempt === 3) {
+        unanswered = { body, key }
+        throw error
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    }
+  }
 }
 
 const salesErrorMessages: Record<string, string> = {

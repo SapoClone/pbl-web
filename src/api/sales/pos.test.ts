@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AxiosError, type AxiosResponse } from "axios"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const get = vi.fn()
 const post = vi.fn()
@@ -52,6 +53,42 @@ describe("POS API calls", () => {
     await posCheckout(input)
     await posCheckout(input)
     expect(post.mock.calls[0][2].headers["Idempotency-Key"]).not.toBe(post.mock.calls[1][2].headers["Idempotency-Key"])
+  })
+})
+
+describe("a sale whose answer never came", () => {
+  const input = { branchId: "b", shiftId: "s", lines: [{ variantId: "v", qty: 1 }], paymentMethod: "CASH" as const }
+  const timeout = () => new AxiosError("504", "504", undefined, undefined, { status: 504, data: "" } as AxiosResponse)
+  const keys = () => post.mock.calls.map((call) => (call[2] as { headers: Record<string, string> }).headers["Idempotency-Key"])
+
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  it("asks again with the same key and returns the sale", async () => {
+    post.mockRejectedValueOnce(timeout()).mockResolvedValue({ data: { orderCode: "HD-1" } })
+    const sale = posCheckout(input)
+    await vi.runAllTimersAsync()
+    await expect(sale).resolves.toMatchObject({ orderCode: "HD-1" })
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(new Set(keys()).size).toBe(1)
+  })
+
+  it("keeps the key when the cashier presses pay again for the same cart, and not for the next sale", async () => {
+    post.mockRejectedValue(timeout())
+    const failed = expect(posCheckout(input)).rejects.toMatchObject({ response: { status: 504 } })
+    await vi.runAllTimersAsync()
+    await failed
+    post.mockResolvedValue({ data: { orderCode: "HD-1" } })
+    await posCheckout(input)
+    expect(new Set(keys()).size).toBe(1)
+    await posCheckout(input)
+    expect(new Set(keys()).size).toBe(2)
+  })
+
+  it("does not repeat a sale the server refused", async () => {
+    post.mockRejectedValue(apiError("INSUFFICIENT_STOCK"))
+    await expect(posCheckout(input)).rejects.toMatchObject({ response: { status: 409 } })
+    expect(post).toHaveBeenCalledTimes(1)
   })
 })
 
