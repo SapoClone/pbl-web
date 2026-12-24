@@ -312,3 +312,30 @@ test("F14.8 A return whose restock was cut off half way is finished from the ord
   await shot(page, "13-return-finished")
   expect(await onHand(branchId)).toBe(start + 1)
 })
+
+test("F14.9 A return the gateway gave up on still shows its result", async ({ page }) => {
+  await ensureStock(branchId, product.sku, 5)
+  const shift = await gw<{ id: string }>(`/sales/api/v1/pos/shifts/active?branchId=${branchId}`)
+  const { variant } = await gw<{ variant: { id: string } }>(`/catalog/api/v1/products/lookup?sku=${product.sku}`)
+  const sale = await gw<{ orderCode: string }>("/sales/api/v1/pos/checkout", {
+    method: "POST",
+    body: { branchId, shiftId: shift.id, lines: [{ variantId: variant.id, qty: 1 }], paymentMethod: "CASH" },
+  })
+  start = await onHand(branchId)
+
+  await page.goto("/orders")
+  await settled(page)
+  await page.getByText(sale.orderCode).first().click()
+  await page.getByRole("dialog").getByRole("button", { name: "Trả hàng" }).click()
+  const dialog = page.getByRole("dialog", { name: "Trả hàng & hoàn tiền" })
+  // the server does the work, but the answer that comes back is a gateway timeout
+  await page.route("**/orders/*/returns", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, status: 504, body: "" })
+  })
+  await dialog.getByRole("button", { name: "Xác nhận trả hàng" }).click()
+  await expect(dialog.getByText("Đã trả hàng và hoàn tiền")).toBeVisible()
+  await expect(dialog.getByText(`${start} → ${start + 1}`)).toBeVisible()
+  await shot(page, "14-return-after-timeout")
+  expect(await onHand(branchId)).toBe(start + 1)
+})
