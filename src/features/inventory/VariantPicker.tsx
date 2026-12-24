@@ -226,7 +226,7 @@ export function VariantPicker({
                       </td>
                       <td className="px-3 py-1.5">
                         <input
-                          aria-label={`${costLabel.replace(" (₫)", "")} ${item.skuCode}`}
+                          aria-label={`${costLabel.replace(/ \(₫\).*$/, "")} ${item.skuCode}`}
                           className={numberClass}
                           type="number"
                           min="0"
