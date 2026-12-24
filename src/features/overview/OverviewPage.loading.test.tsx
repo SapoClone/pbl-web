@@ -11,6 +11,7 @@ vi.mock("@tanstack/react-router", () => ({
 }))
 vi.mock("@/features/orders/OrderTable", () => ({ OrderTable: () => <div /> }))
 vi.mock("@/api/inventory/stock", () => ({ getStockSummary: vi.fn(), listStockLevels: vi.fn() }))
+vi.mock("@/api/platform/branches", () => ({ listBranches: vi.fn().mockResolvedValue({ data: [] }) }))
 vi.mock("@/api/insight/salesSummary", () => ({ getDailySales: vi.fn() }))
 vi.mock("@/api/sales/orders", () => ({ getOrdersSummary: vi.fn(), listOrders: vi.fn() }))
 
@@ -58,7 +59,7 @@ describe("dashboard while its data is loading", () => {
       totals: { orderCount: 3, revenue: 360000 }
     } as never)
     vi.mocked(stockApi.getStockSummary).mockResolvedValue({ belowMinCount: 1, outOfStockCount: 0 } as never)
-    vi.mocked(stockApi.listStockLevels).mockResolvedValue({ data: [] } as never)
+    vi.mocked(stockApi.listStockLevels).mockResolvedValue({ data: [], pagination: { totalPages: 1 } } as never)
     vi.mocked(ordersApi.getOrdersSummary).mockResolvedValue({ needsAction: { total: 0 }, awaitingConfirmation: 0 } as never)
     vi.mocked(ordersApi.listOrders).mockResolvedValue({ data: [], pagination: { totalRecords: 3 } } as never)
     renderPage()
