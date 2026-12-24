@@ -91,6 +91,7 @@ type DraftLine = {
 export function InventoryForm({
   mode,
   warehouses,
+  destinationWarehouseOptions,
   initialWarehouseId,
   variants,
   branches,
@@ -103,6 +104,7 @@ export function InventoryForm({
 }: {
   mode: InventoryFormMode
   warehouses: Warehouse[]
+  destinationWarehouseOptions?: Warehouse[]
   initialWarehouseId?: string
   variants: CatalogVariant[]
   branches: Branch[]
@@ -113,7 +115,7 @@ export function InventoryForm({
   onClose: () => void
   onSubmit: (value: InventorySubmitValue) => Promise<void>
 }) {
-  const [warehouseId, setWarehouseId] = useState(
+  const [warehouseId] = useState(
     initialWarehouseId ?? warehouses.find((item) => item.isDefault)?.id ?? warehouses[0]?.id ?? ""
   )
   const [toWarehouseId, setToWarehouseId] = useState("")
@@ -164,10 +166,10 @@ export function InventoryForm({
 
   const destinationWarehouses = useMemo(
     () =>
-      warehouses.filter(
+      (destinationWarehouseOptions ?? warehouses).filter(
         (item) => item.id !== warehouseId && item.status === "ACTIVE"
       ),
-    [warehouseId, warehouses]
+    [destinationWarehouseOptions, warehouseId, warehouses]
   )
 
   const addLine = () => {
@@ -225,14 +227,18 @@ export function InventoryForm({
     setLocalError("")
 
     if (mode === "warehouse") {
-      if (!code.trim() || !name.trim() || (kind === "BRANCH" && !branchId))
+      const normalizedCode = code.trim().toUpperCase().replace(/\s+/g, "-")
+      const activeBranch = branches.some((item) => item.id === branchId && item.status === "active")
+      if (!normalizedCode || !name.trim() || (kind === "BRANCH" && (!branchId || !activeBranch)))
         return setLocalError("Vui lòng nhập mã, tên kho và chi nhánh.")
+      if (!/^[A-Z0-9][A-Z0-9._/-]{0,31}$/.test(normalizedCode))
+        return setLocalError("Mã kho phải bắt đầu bằng chữ hoặc số, chỉ gồm chữ in hoa, số và . _ / -, tối đa 32 ký tự.")
       await onSubmit({
-        code: code.trim(),
+        code: normalizedCode,
         name: name.trim(),
         kind,
         branchId: kind === "BRANCH" ? branchId : null,
-        isDefault,
+        isDefault: kind === "BRANCH" ? isDefault : undefined,
         address: address.trim() || undefined
       })
       return
@@ -342,6 +348,8 @@ export function InventoryForm({
                 <input
                   className={inputClass}
                   value={code}
+                  required
+                  maxLength={32}
                   onChange={(event) =>
                     setCode(event.target.value.toUpperCase())
                   }
@@ -353,6 +361,8 @@ export function InventoryForm({
                 <input
                   className={inputClass}
                   value={name}
+                  required
+                  maxLength={120}
                   onChange={(event) => setName(event.target.value)}
                   placeholder="Kho chi nhánh HCM"
                 />
@@ -362,9 +372,11 @@ export function InventoryForm({
                 <select
                   className={inputClass}
                   value={kind}
-                  onChange={(event) =>
-                    setKind(event.target.value as Warehouse["kind"])
-                  }
+                  onChange={(event) => {
+                    const nextKind = event.target.value as Warehouse["kind"]
+                    setKind(nextKind)
+                    if (nextKind !== "BRANCH") setIsDefault(false)
+                  }}
                 >
                   <option value="BRANCH">Kho chi nhánh</option>
                   <option value="CENTRAL">Kho trung tâm</option>
@@ -377,10 +389,11 @@ export function InventoryForm({
                   <select
                     className={inputClass}
                     value={branchId}
+                    required
                     onChange={(event) => setBranchId(event.target.value)}
                   >
                     <option value="">Chọn chi nhánh</option>
-                    {branches.map((item) => (
+                    {branches.filter((item) => item.status === "active").map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.name}
                       </option>
@@ -393,40 +406,23 @@ export function InventoryForm({
                 <input
                   className={inputClass}
                   value={address}
+                  maxLength={500}
                   onChange={(event) => setAddress(event.target.value)}
                 />
               </label>
-              <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2">
-                <input
-                  type="checkbox"
-                  checked={isDefault}
-                  onChange={(event) => setIsDefault(event.target.checked)}
-                />{" "}
-                Đặt làm kho mặc định
-              </label>
+              {kind === "BRANCH" && (
+                <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={isDefault}
+                    onChange={(event) => setIsDefault(event.target.checked)}
+                  />{" "}
+                  Đặt làm kho mặc định
+                </label>
+              )}
             </>
           ) : (
             <>
-              {mode !== "receipt" && (
-                <label className={labelClass}>
-                  {mode === "transfer" ? "Kho xuất *" : "Kho *"}
-                  <select
-                    className={inputClass}
-                    value={warehouseId}
-                    onChange={(event) => setWarehouseId(event.target.value)}
-                  >
-                    <option value="">Chọn kho</option>
-                    {warehouses
-                      .filter((item) => item.status === "ACTIVE")
-                      .map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name} ({item.code})
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              )}
-
               {mode === "receipt" && (
                 <>
                   <label className={labelClass}>
