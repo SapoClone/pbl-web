@@ -14,7 +14,12 @@ import {
   TrendingUp
 } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
-import { getStockSummary, listStockLevels } from "@/api/inventory/stock"
+import {
+  getStockSummary,
+  listStockLevels,
+  type StockLevel
+} from "@/api/inventory/stock"
+import { listBranches } from "@/api/platform/branches"
 import { getOrdersSummary } from "@/api/sales/orders"
 import { dailySalesQueryOptions } from "@/api/tanstack-query/dailySalesQueryOptions"
 import { ordersQueryOptions } from "@/api/tanstack-query/ordersQueryOptions"
@@ -31,6 +36,69 @@ import {
 
 const formatMoney = (value: number) => `${value.toLocaleString("vi-VN")} ₫`
 const toDateInput = (date: Date) => date.toISOString().slice(0, 10)
+
+const ALERT_PRODUCTS = 6
+const ALERT_LEVELS = ["out_of_stock", "below_min"] as const
+const LOAD_ERROR = "Không tải được dữ liệu"
+
+// One row per (branch, variant). Out-of-stock rows come first, so their products lead the list.
+async function fetchStockAlerts() {
+  const pages = await Promise.all(
+    ALERT_LEVELS.map((level) =>
+      listStockLevels(undefined, { level, sort: "available" })
+    )
+  )
+  const rows = pages.flatMap((page) => page.data)
+  if (pages.every((page) => page.pagination.totalPages <= 1)) return rows
+  // a level overflowed one page: fetch every branch of the products we show
+  const variantIds = [...new Set(rows.map((row) => row.variantId))]
+    .slice(0, ALERT_PRODUCTS)
+    .join(",")
+  const full = await Promise.all(
+    ALERT_LEVELS.map((level) =>
+      listStockLevels(undefined, { level, variantIds })
+    )
+  )
+  return full.flatMap((page) => page.data)
+}
+
+function groupByVariant(rows: StockLevel[]) {
+  const groups = new Map<string, StockLevel[]>()
+  for (const row of rows) {
+    const group = groups.get(row.variantId)
+    if (group) group.push(row)
+    else groups.set(row.variantId, [row])
+  }
+  return [...groups.values()].slice(0, ALERT_PRODUCTS).map((group) => {
+    const { variantId, sku, name, variantLabel } = group[0]
+    return {
+      key: variantId,
+      sku: sku ?? variantId.slice(0, 8),
+      name:
+        name && variantLabel && !name.includes(variantLabel)
+          ? `${name} - ${variantLabel}`
+          : name ?? sku ?? "Sản phẩm",
+      branches: group
+    }
+  })
+}
+
+function StockBadge({
+  level,
+  available
+}: Pick<StockLevel, "level" | "available">) {
+  return (
+    <span
+      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+        level === "out_of_stock"
+          ? "bg-red-50 text-red-600"
+          : "bg-amber-50 text-amber-700"
+      }`}
+    >
+      {level === "out_of_stock" ? "Hết hàng" : `Còn ${available}`}
+    </span>
+  )
+}
 
 export function OverviewPage() {
   const isDemo = Boolean(useStoreAuth((state) => state.tokens?.isDemo))
@@ -56,11 +124,22 @@ export function OverviewPage() {
     queryFn: () => getStockSummary(),
     enabled: !isDemo
   })
-  const stockLevelsQuery = useQuery({
-    queryKey: ["inventory-stock-overview"],
-    queryFn: () => listStockLevels(),
+  const stockAlertsQuery = useQuery({
+    queryKey: ["inventory-stock-alerts"],
+    queryFn: fetchStockAlerts,
     enabled: !isDemo
   })
+  const branchesQuery = useQuery({
+    queryKey: ["branches"],
+    queryFn: listBranches,
+    enabled: !isDemo
+  })
+  const branches = branchesQuery.data?.data ?? []
+  // unknown (failed) branch list: still tell the rows of one product apart
+  const showBranches = branches.length > 1 || branchesQuery.isError
+  const branchName = (id: string | null) =>
+    branches.find((branch) => branch.id === id)?.name ??
+    "Chi nhánh (không rõ tên)"
 
   const demoRevenue = 24800000
   const demoOrders = 40
@@ -70,7 +149,7 @@ export function OverviewPage() {
     : salesQuery.data?.totals.orderCount ?? 0
   const averageOrder = orderCount ? Math.round(revenue / orderCount) : 0
 
-  const lowStockItems = useMemo(() => {
+  const alerts = useMemo(() => {
     if (isDemo) {
       return demoProducts
         .filter((product) => product.stock < 10)
@@ -78,54 +157,46 @@ export function OverviewPage() {
           key: p.sku,
           sku: p.sku,
           name: p.name,
-          available: p.stock,
-          minQuantity: 10,
-          level:
-            p.stock <= 0 ? ("out_of_stock" as const) : ("below_min" as const)
+          branches: [
+            {
+              branchId: null,
+              available: p.stock,
+              minQuantity: 10,
+              level:
+                p.stock <= 0
+                  ? ("out_of_stock" as const)
+                  : ("below_min" as const)
+            }
+          ]
         }))
     }
-    const liveRows = stockLevelsQuery.data?.data ?? []
-    return liveRows
-      .filter(
-        (item) =>
-          item.level === "out_of_stock" ||
-          item.level === "below_min" ||
-          item.available < (item.minQuantity ?? 10)
-      )
-      .slice(0, 6)
-      .map((item) => ({
-        key: `${item.branchId}-${item.variantId}`,
-        sku: item.sku ?? item.variantId.slice(0, 8),
-        name:
-          item.name &&
-          item.variantLabel &&
-          !item.name.includes(item.variantLabel)
-            ? `${item.name} - ${item.variantLabel}`
-            : item.name ?? item.sku ?? "Sản phẩm",
-        available: item.available,
-        minQuantity: item.minQuantity ?? 10,
-        level:
-          item.available <= 0
-            ? ("out_of_stock" as const)
-            : ("below_min" as const)
-      }))
-  }, [isDemo, stockLevelsQuery.data?.data])
+    return groupByVariant(stockAlertsQuery.data ?? [])
+  }, [isDemo, stockAlertsQuery.data])
 
+  // the summary counts (branch, SKU) pairs, the same rows the list groups by product
   const lowStockCount = isDemo
-    ? lowStockItems.length
+    ? alerts.length
     : stockSummaryQuery.data
       ? stockSummaryQuery.data.belowMinCount +
         stockSummaryQuery.data.outOfStockCount
-      : lowStockItems.length
+      : 0
 
   const needsActionOrders = isDemo
     ? 1
     : ordersSummaryQuery.data?.needsAction?.total ?? 0
 
+  const salesError = !isDemo && salesQuery.isError
+  const stockSummaryError = !isDemo && stockSummaryQuery.isError
+  const alertsError = !isDemo && stockAlertsQuery.isError
+  const ordersSummaryError = !isDemo && ordersSummaryQuery.isError
+
   // while a call is in flight there is no value yet: placeholders, never a "0" or an "all clear"
   const salesLoading = !isDemo && salesQuery.isLoading
   const stockLoading =
-    !isDemo && (stockSummaryQuery.isLoading || stockLevelsQuery.isLoading)
+    !isDemo &&
+    (stockSummaryQuery.isLoading ||
+      stockAlertsQuery.isLoading ||
+      branchesQuery.isLoading)
   const ordersSummaryLoading = !isDemo && ordersSummaryQuery.isLoading
 
   const chartRows = isDemo ? createDemoRows() : salesQuery.data?.data ?? []
@@ -178,40 +249,64 @@ export function OverviewPage() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <MetricCard
             label="Doanh thu 7 ngày"
-            value={formatMoney(revenue)}
-            change={isDemo ? "Dữ liệu demo" : "Đồng bộ đa kênh"}
+            value={salesError ? "—" : formatMoney(revenue)}
+            change={
+              salesError
+                ? LOAD_ERROR
+                : isDemo
+                  ? "Dữ liệu demo"
+                  : "Đồng bộ đa kênh"
+            }
             detail=""
             icon={TrendingUp}
+            positive={!salesError}
             loading={salesLoading}
           />
           <MetricCard
             label="Đơn hàng trong kỳ"
-            value={orderCount.toLocaleString("vi-VN")}
+            value={salesError ? "—" : orderCount.toLocaleString("vi-VN")}
             change={
-              needsActionOrders > 0
-                ? `${needsActionOrders} đơn sàn cần xử lý`
-                : "Vận hành ổn định"
+              salesError || ordersSummaryError
+                ? LOAD_ERROR
+                : needsActionOrders > 0
+                  ? `${needsActionOrders} đơn sàn cần xử lý`
+                  : "Vận hành ổn định"
             }
             detail=""
             icon={ShoppingCart}
-            positive={needsActionOrders === 0}
+            positive={
+              !salesError && !ordersSummaryError && needsActionOrders === 0
+            }
             loading={salesLoading || ordersSummaryLoading}
           />
           <MetricCard
             label="Giá trị đơn trung bình"
-            value={formatMoney(averageOrder)}
-            change="Doanh thu / đơn"
+            value={salesError ? "—" : formatMoney(averageOrder)}
+            change={salesError ? LOAD_ERROR : "Doanh thu / đơn"}
             detail=""
             icon={Package}
+            positive={!salesError}
             loading={salesLoading}
           />
           <MetricCard
-            label="SKU chạm ngưỡng / hết tồn"
-            value={lowStockCount.toLocaleString("vi-VN")}
-            change={lowStockCount ? "Cần bổ sung tồn" : "Đủ định mức"}
+            label={
+              showBranches
+                ? "Cảnh báo tồn theo chi nhánh"
+                : "SKU chạm ngưỡng / hết tồn"
+            }
+            value={
+              stockSummaryError ? "—" : lowStockCount.toLocaleString("vi-VN")
+            }
+            change={
+              stockSummaryError
+                ? LOAD_ERROR
+                : lowStockCount
+                  ? "Cần bổ sung tồn"
+                  : "Đủ định mức"
+            }
             detail=""
             icon={AlertCircle}
-            positive={!lowStockCount}
+            positive={!stockSummaryError && !lowStockCount}
             loading={stockLoading}
           />
         </div>
@@ -225,7 +320,7 @@ export function OverviewPage() {
                 </h2>
                 {salesLoading ? (
                   <Skeleton className="mt-1.5 h-3 w-44" />
-                ) : (
+                ) : salesError ? null : (
                   <p className="mt-0.5 text-[11px] text-slate-400">
                     7 ngày gần nhất · Tổng {formatMoney(revenue)} ({orderCount}{" "}
                     đơn)
@@ -270,7 +365,15 @@ export function OverviewPage() {
                     </div>
                   )
                 })}
-              {!salesLoading && !chartRows.length && (
+              {salesError && (
+                <p
+                  role="alert"
+                  className="mb-12 w-full text-center text-xs text-rose-700"
+                >
+                  Không tải được dữ liệu doanh thu.
+                </p>
+              )}
+              {!salesLoading && !salesError && !chartRows.length && (
                 <p className="mb-12 w-full text-center text-xs text-slate-400">
                   Chưa có dữ liệu doanh thu trong 7 ngày qua.
                 </p>
@@ -291,6 +394,12 @@ export function OverviewPage() {
                 </div>
                 <Bell size={16} className="text-[#c98222]" />
               </div>
+
+              {ordersSummaryError && (
+                <p role="alert" className="mt-3.5 text-xs text-rose-700">
+                  Không tải được số đơn sàn cần xử lý.
+                </p>
+              )}
 
               {needsActionOrders > 0 && (
                 <div className="mt-3.5 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
@@ -316,43 +425,74 @@ export function OverviewPage() {
               <div className="mt-4 space-y-2.5">
                 {stockLoading ? (
                   <ListSkeleton rows={3} />
-                ) : lowStockItems.length > 0 ? (
-                  lowStockItems.map((product) => (
-                    <div
-                      key={product.key}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs transition hover:border-slate-200 hover:bg-slate-50"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <AlertCircle
-                          size={14}
-                          className={`shrink-0 ${
-                            product.level === "out_of_stock"
-                              ? "text-red-500"
-                              : "text-[#c98222]"
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <b className="block truncate text-slate-700">
-                            {product.name}
-                          </b>
-                          <span className="font-mono text-[10px] text-slate-400">
-                            SKU: {product.sku} · Định mức: {product.minQuantity}
-                          </span>
-                        </div>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
-                          product.available <= 0
-                            ? "bg-red-50 text-red-600"
-                            : "bg-amber-50 text-amber-700"
-                        }`}
+                ) : alertsError ? (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-center text-xs text-rose-700"
+                  >
+                    Không tải được cảnh báo tồn kho.
+                  </div>
+                ) : alerts.length > 0 ? (
+                  alerts.map((product) => {
+                    const [first] = product.branches
+                    const out = product.branches.some(
+                      (row) => row.level === "out_of_stock"
+                    )
+                    return (
+                      <div
+                        key={product.key}
+                        data-testid={`alert-${product.key}`}
+                        className="rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs transition hover:border-slate-200 hover:bg-slate-50"
                       >
-                        {product.available <= 0
-                          ? "Hết hàng"
-                          : `Còn ${product.available}`}
-                      </span>
-                    </div>
-                  ))
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <AlertCircle
+                              size={14}
+                              className={`shrink-0 ${
+                                out ? "text-red-500" : "text-[#c98222]"
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <b
+                                title={product.name}
+                                className="line-clamp-2 break-words text-slate-700"
+                              >
+                                {product.name}
+                              </b>
+                              <span className="font-mono text-[10px] text-slate-400">
+                                SKU: {product.sku}
+                                {!showBranches &&
+                                  first.minQuantity !== null &&
+                                  ` · Định mức: ${first.minQuantity}`}
+                              </span>
+                            </div>
+                          </div>
+                          {!showBranches && <StockBadge {...first} />}
+                        </div>
+                        {showBranches && (
+                          <ul className="mt-1.5 space-y-1 pl-[22px]">
+                            {product.branches.map((row) => (
+                              <li
+                                key={row.branchId}
+                                data-testid={`alert-${product.key}-${row.branchId}`}
+                                className="flex items-center gap-2"
+                              >
+                                <span className="min-w-0 flex-1 truncate text-[11px] text-slate-600">
+                                  {branchName(row.branchId)}
+                                </span>
+                                {row.minQuantity !== null && (
+                                  <span className="shrink-0 text-[10px] text-slate-400">
+                                    định mức {row.minQuantity}
+                                  </span>
+                                )}
+                                <StockBadge {...row} />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )
+                  })
                 ) : (
                   <div className="rounded-lg bg-emerald-50/60 p-4 text-center text-xs text-emerald-700">
                     Tất cả mặt hàng đều đạt trên định mức tồn kho an toàn.
@@ -390,6 +530,8 @@ export function OverviewPage() {
                   ? "Dữ liệu minh họa"
                   : ordersQuery.isLoading
                     ? "Đang tải..."
+                    : ordersQuery.isError
+                      ? "Không tải được số đơn"
                     : `${
                         ordersQuery.data?.pagination.totalRecords ?? 0
                       } đơn trong hệ thống`}

@@ -21,8 +21,8 @@ export type LedgerEntry = { id: string; branchId: string | null; variantId: stri
 export type ReconciliationReport = { checkedAt: string; checkedBalancesCount: number; consistent: boolean; mismatchesCount: number; mismatches: Array<{ warehouseId: string; skuId: string; kind: "ON_HAND_VS_LEDGER" | "RESERVED_VS_HELD_LINES" | "IN_TRANSIT_VS_TRANSFERS"; balanceValue: string; expectedValue: string; delta: string }> }
 const idempotency = () => ({ headers: { "Idempotency-Key": crypto.randomUUID() } })
 
-export const listStockLevels = async (branchId?: string) => {
-  const { data } = await gatewayClient.get<Page<StockLevel>>(`${INVENTORY}/stock-levels`, { params: { page: 1, limit: 100, sort: "name", order: "asc", ...(branchId ? { branchId } : {}) } })
+export const listStockLevels = async (branchId?: string, filter: { level?: StockLevel["level"]; sort?: "name" | "available"; variantIds?: string } = {}) => {
+  const { data } = await gatewayClient.get<Page<StockLevel>>(`${INVENTORY}/stock-levels`, { params: { page: 1, limit: 100, sort: "name", order: "asc", ...filter, ...(branchId ? { branchId } : {}) } })
   return data
 }
 export const listStock = listStockLevels
