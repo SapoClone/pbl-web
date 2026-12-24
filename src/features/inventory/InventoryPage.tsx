@@ -19,6 +19,7 @@ import {
   type StockIssue, type StockLevel, type StockReceipt, type StockThreshold, type Stocktake, type StockTransfer, type Warehouse
 } from "@/api/inventory/stock"
 import { exportWarehouseOverview, getWarehouseOverview } from "@/api/inventory/warehouse-overview"
+import { storeDay } from "@/lib/storeDay"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { DashboardHeader } from "@/shared/dashboard/DashboardHeader"
 import { SegmentedTabs } from "@/components/ui/micro-ux"
@@ -441,7 +442,7 @@ export function InventoryPage() {
         warehouseId: selectedStockWarehouse,
         warehouseCode,
         warehouseName: stockWarehouse?.name ?? selectedStockWarehouse
-      }, exportedRows), `ton-kho-${warehouseCode}-${new Date().toISOString().slice(0, 10)}.csv`)
+      }, exportedRows), `ton-kho-${warehouseCode}-${storeDay()}.csv`)
     } catch (error) { setActionError(apiError(error)) }
   }
 

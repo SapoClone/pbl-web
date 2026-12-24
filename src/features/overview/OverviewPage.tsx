@@ -23,6 +23,7 @@ import { listBranches } from "@/api/platform/branches"
 import { getOrdersSummary } from "@/api/sales/orders"
 import { dailySalesQueryOptions } from "@/api/tanstack-query/dailySalesQueryOptions"
 import { ordersQueryOptions } from "@/api/tanstack-query/ordersQueryOptions"
+import { storeDay } from "@/lib/storeDay"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { products as demoProducts } from "@/shared/dashboard/dashboard.mock"
 import { DashboardHeader } from "@/shared/dashboard/DashboardHeader"
@@ -35,7 +36,6 @@ import {
 } from "@/components/ui/skeleton"
 
 const formatMoney = (value: number) => `${value.toLocaleString("vi-VN")} ₫`
-const toDateInput = (date: Date) => date.toISOString().slice(0, 10)
 
 const ALERT_PRODUCTS = 6
 const ALERT_LEVELS = ["out_of_stock", "below_min"] as const
@@ -107,7 +107,7 @@ export function OverviewPage() {
   from.setDate(to.getDate() - 6)
 
   const salesQuery = useQuery({
-    ...dailySalesQueryOptions({ from: toDateInput(from), to: toDateInput(to) }),
+    ...dailySalesQueryOptions({ from: storeDay(from), to: storeDay(to) }),
     enabled: !isDemo
   })
   const ordersQuery = useQuery({
@@ -557,7 +557,7 @@ function createDemoRows() {
     date.setDate(date.getDate() - offset)
     const orderCount = 4 + (index % 4)
     return {
-      date: toDateInput(date),
+      date: storeDay(date),
       orderCount,
       revenue: orderCount * (480000 + (index % 3) * 50000)
     }

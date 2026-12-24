@@ -73,3 +73,12 @@ it("shows nothing for an order without returns", async () => {
   await waitFor(() => expect(api.listOrderReturnDetails).toHaveBeenCalled())
   expect(screen.queryByText(/Phiếu trả hàng/)).toBeNull()
 })
+
+it("finishes a return that stopped after it was approved", async () => {
+  const stopped = ret({ status: "APPROVED", inventoryReceiptId: null, refundRequests: [] })
+  show([stopped])
+  vi.mocked(api.settleOrderReturn).mockResolvedValue(ret() as never)
+  fireEvent.click(await screen.findByRole("button", { name: "Hoàn tất, hoàn tiền mặt" }))
+  await waitFor(() => expect(api.settleOrderReturn).toHaveBeenCalledWith(stopped, "CASH"))
+  expect(screen.queryByRole("button", { name: "Từ chối" })).toBeNull()
+})

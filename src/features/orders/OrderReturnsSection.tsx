@@ -63,6 +63,9 @@ function ReturnRow({ ret, onChanged }: { ret: OrderReturnApi; onChanged: () => P
   const refunded = ret.refundRequests.reduce((sum, r) => sum + r.amount, 0)
   const refundPending = ret.refundRequests.some((r) => r.status === "PENDING")
   const waiting = ret.status === "REQUESTED"
+  // approved, but the restock or the refund never happened (a timeout on the way): it can be finished
+  const stopped = ret.status === "APPROVED" && ret.refundRequests.length === 0
+  const verb = waiting ? "Duyệt" : "Hoàn tất"
   const status = STATUS[ret.status] ?? { label: ret.status, tone: "bg-slate-100 text-slate-600" }
   return (
     <li className="py-3 text-sm">
@@ -87,7 +90,7 @@ function ReturnRow({ ret, onChanged }: { ret: OrderReturnApi; onChanged: () => P
           : `Chưa hoàn tiền (${money(ret.totalRefundAmount)})`}
       </p>
 
-      {waiting && !rejecting && (
+      {(waiting || stopped) && !rejecting && (
         <div className="mt-2 flex flex-wrap gap-2">
           <Button
             type="button"
@@ -96,7 +99,7 @@ function ReturnRow({ ret, onChanged }: { ret: OrderReturnApi; onChanged: () => P
             onClick={() => decide.mutate(() => settleOrderReturn(ret, "CASH"))}
             className="bg-[#16866f] text-white hover:bg-[#0f705d]"
           >
-            Duyệt, hoàn tiền mặt
+            {verb}, hoàn tiền mặt
           </Button>
           <Button
             type="button"
@@ -105,11 +108,13 @@ function ReturnRow({ ret, onChanged }: { ret: OrderReturnApi; onChanged: () => P
             disabled={decide.isPending}
             onClick={() => decide.mutate(() => settleOrderReturn(ret, "BANK_TRANSFER"))}
           >
-            Duyệt, chuyển khoản
+            {verb}, chuyển khoản
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => setRejecting(true)} className="text-red-600">
-            Từ chối
-          </Button>
+          {waiting && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setRejecting(true)} className="text-red-600">
+              Từ chối
+            </Button>
+          )}
         </div>
       )}
       {waiting && rejecting && (
