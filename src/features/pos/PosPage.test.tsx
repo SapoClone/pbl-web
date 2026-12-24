@@ -150,9 +150,20 @@ describe("POS checkout", () => {
     renderPos()
     fireEvent.click(await screen.findByRole("button", { name: /Chưa có ca: mở ca để bán/ }))
     const dialog = await screen.findByRole("dialog")
+    fireEvent.change(within(dialog).getByLabelText(/Mã máy thu ngân/), { target: { value: "Q01" } })
+    fireEvent.change(within(dialog).getByLabelText(/Tiền mặt đầu ca/), { target: { value: "500000" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Mở ca bán hàng" }))
     expect((await within(dialog).findByRole("alert")).textContent).toContain("đã có ca đang mở")
     expect(screen.queryByText(/Đang mở\)/)).toBeNull()
+  })
+
+  it("opens a shift with nothing filled in for the cashier", async () => {
+    renderPos()
+    fireEvent.click(await screen.findByRole("button", { name: /Chưa có ca: mở ca để bán/ }))
+    const dialog = await screen.findByRole("dialog")
+    expect((within(dialog).getByLabelText(/Mã máy thu ngân/) as HTMLInputElement).value).toBe("")
+    expect((within(dialog).getByLabelText(/Tiền mặt đầu ca/) as HTMLInputElement).value).toBe("")
+    expect(within(dialog).getByLabelText(/Mã máy thu ngân/)).toHaveProperty("required", true)
   })
 
   it("closes a shift and says so when the variance needs a manager", async () => {

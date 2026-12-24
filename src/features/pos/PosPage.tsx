@@ -715,7 +715,7 @@ export function PosPage() {
           >
             <Clock3 size={14} />
             {activeShift?.status === "OPEN"
-              ? `Ca: ${activeShift.registerCode || "REG-01"} (Đang mở)`
+              ? `Ca: ${activeShift.registerCode} (Đang mở)`
               : availableShiftsQuery.data?.[0]
                 ? `Ca ${availableShiftsQuery.data[0].register.code} đang mở: bán vào ca này`
                 : "Chưa có ca: mở ca để bán"}
@@ -1387,11 +1387,11 @@ function PosShiftModal({
   onShiftUpdated: (shift: PosShiftApi | null) => void
 }) {
   const [registerCode, setRegisterCode] = useState(
-    activeShift?.registerCode || "REG-01"
+    activeShift?.registerCode ?? ""
   )
-  const [openingCash, setOpeningCash] = useState("2000000")
+  const [openingCash, setOpeningCash] = useState("")
   const [actualCash, setActualCash] = useState(
-    String(activeShift?.expectedCash ?? activeShift?.openingCash ?? 2000000)
+    String(activeShift?.expectedCash ?? activeShift?.openingCash ?? "")
   )
   const [note, setNote] = useState("")
   const [reason, setReason] = useState("")
@@ -1498,6 +1498,8 @@ function PosShiftModal({
               <label className="block font-medium text-slate-600">
                 Mã máy thu ngân (Register)
                 <input
+                  required
+                  placeholder="VD: REG-01"
                   value={registerCode}
                   onChange={(e) => setRegisterCode(e.target.value.toUpperCase())}
                   className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-[#16866f]"
