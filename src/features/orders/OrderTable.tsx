@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { createPortal } from "react-dom"
 import { listChannelConnections } from "@/api/integration/channels"
+import { listBranches } from "@/api/platform/branches"
+import { getCurrentTenant } from "@/api/platform/tenant"
 import { listSalesChannels } from "@/api/sales/operations"
 import { pushToast } from "@/components/ui/toast"
 import {
@@ -1678,6 +1680,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       {packingOrder && (
         <LazadaPackAndPrintModal
           order={packingOrder}
+          isDemo={isDemo}
           providers={shippingProviders}
           providersLoading={!isDemo && shippingProvidersQuery.isLoading}
           providersError={!isDemo && shippingProvidersQuery.isError}
@@ -1721,8 +1724,24 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   )
 }
 
+/** The shop and branch the parcel is sent from; a dash when unknown, never a made-up name */
+export function LabelSender({ branchId, isDemo }: { branchId?: string; isDemo: boolean }) {
+  const tenant = useQuery({ queryKey: ["current-tenant"], queryFn: getCurrentTenant, enabled: !isDemo })
+  const branches = useQuery({ queryKey: ["branches"], queryFn: listBranches, enabled: !isDemo })
+  const branch = branches.data?.data.find((b) => b.id === branchId)
+  const name = isDemo ? "Cửa hàng demo" : tenant.data?.name
+  const address = isDemo ? "Chi nhánh demo" : [branch?.name, branch?.address].filter(Boolean).join(", ")
+  return (
+    <>
+      <p className="font-semibold text-slate-800">{name || "—"}</p>
+      <p className="text-slate-500">{address || "—"}</p>
+    </>
+  )
+}
+
 function LazadaPackAndPrintModal({
   order,
+  isDemo,
   providers,
   providersLoading,
   providersError,
@@ -1731,6 +1750,7 @@ function LazadaPackAndPrintModal({
   onConfirmPrint
 }: {
   order: OrderRow;
+  isDemo: boolean;
   providers: ShippingProviderApi[];
   providersLoading: boolean;
   providersError: boolean;
@@ -1836,10 +1856,7 @@ function LazadaPackAndPrintModal({
             <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
               <div>
                 <span className="text-slate-400">Người gửi:</span>
-                <p className="font-semibold text-slate-800">
-                  Thời Trang Việt Flagship
-                </p>
-                <p className="text-slate-500">Kho Quận 1, TP. Hồ Chí Minh</p>
+                <LabelSender branchId={order.branchId} isDemo={isDemo} />
               </div>
               <div>
                 <span className="text-slate-400">Người nhận:</span>

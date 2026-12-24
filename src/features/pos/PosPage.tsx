@@ -17,7 +17,6 @@ import {
   Store,
   Tag,
   Trash2,
-  UserRound,
   Wallet,
   X
 } from "lucide-react"
@@ -25,7 +24,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { listActiveVariants } from "@/api/catalog/variants"
-import { listCustomers } from "@/api/customer/customers"
 import { listStock } from "@/api/inventory/stock"
 import { listBranches } from "@/api/platform/branches"
 import {
@@ -41,7 +39,9 @@ import {
 } from "@/api/sales/orders"
 import { evaluateCoupon } from "@/api/sales/promotions"
 import { products as demoCatalogProducts } from "@/shared/dashboard/dashboard.mock"
+import { usePermissions } from "@/lib/permissions"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
+import { PosNewCustomerModal, PosCustomerPicker } from "./PosCustomer"
 import { PosOperationsPanel } from "./PosOperationsPanel"
 
 type PosProductItem = {
@@ -70,6 +70,8 @@ type PosTabSession = {
   label: string
   cart: CartLine[]
   customerName: string
+  customerId?: string
+  customerPhone?: string
   paymentMethod: CreateOrderInput["paymentMethod"]
   discountMode: "VND" | "PERCENT"
   discountInput: string
@@ -191,6 +193,9 @@ export function PosPage() {
   const [success, setSuccess] = useState("")
   const [receipt, setReceipt] = useState<CompletedReceipt | null>(null)
   const [shiftModalOpen, setShiftModalOpen] = useState(false)
+  // the order tab the new customer is for, and what was typed there
+  const [newCustomer, setNewCustomer] = useState<{ tabId: string; typed: string } | null>(null)
+  const { can } = usePermissions()
   const [localShift, setLocalShift] = useState<PosShiftApi | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
@@ -286,12 +291,6 @@ export function PosPage() {
   const allStockQuery = useQuery({
     queryKey: ["inventory-stock-all"],
     queryFn: () => listStock(),
-    enabled: !isDemo
-  })
-
-  const customersQuery = useQuery({
-    queryKey: ["pos-customers"],
-    queryFn: () => listCustomers({ page: 1, limit: 50 }),
     enabled: !isDemo
   })
 
@@ -512,6 +511,8 @@ export function PosPage() {
       updateCurrentTab({
         cart: [],
         customerName: "",
+        customerId: undefined,
+        customerPhone: undefined,
         discountInput: "",
         couponCode: "",
         cashTendered: "",
@@ -602,6 +603,8 @@ export function PosPage() {
       updateCurrentTab({
         cart: [],
         customerName: "",
+        customerId: undefined,
+        customerPhone: undefined,
         discountInput: "",
         couponCode: "",
         cashTendered: ""
@@ -642,6 +645,8 @@ export function PosPage() {
       updateCurrentTab({
         cart: [],
         customerName: "",
+        customerId: undefined,
+        customerPhone: undefined,
         discountInput: "",
         couponCode: "",
         cashTendered: ""
@@ -673,6 +678,7 @@ export function PosPage() {
     orderMutation.mutate({
       branchId: selectedBranchId,
       shiftId: sellingShiftId,
+      customerId: currentTab.customerId,
       customerName: customerName.trim() || undefined,
       lines: cart.map((line) => ({ variantId: line.variantId!, qty: line.quantity })),
       ...(manualDiscount > 0
@@ -717,7 +723,7 @@ export function PosPage() {
           >
             <Clock3 size={14} />
             {activeShift?.status === "OPEN"
-              ? `Ca: ${activeShift.registerCode || "REG-01"} (Đang mở)`
+              ? `Ca: ${activeShift.registerCode} (Đang mở)`
               : availableShiftsQuery.data?.[0]
                 ? `Ca ${availableShiftsQuery.data[0].register.code} đang mở: bán vào ca này`
                 : "Chưa có ca: mở ca để bán"}
@@ -1094,31 +1100,17 @@ export function PosPage() {
 
           <div className="border-t border-slate-100 pt-3.5">
             {/* Customer Selection */}
-            <label className="block text-xs font-medium text-slate-600">
-              <span className="flex items-center gap-1.5">
-                <UserRound size={13} className="text-[#16866f]" />
-                Khách hàng (Gõ tên hoặc SĐT)
-              </span>
-              <input
-                list="pos-customer-suggestions"
-                value={customerName}
-                onChange={(event) =>
-                  updateCurrentTab({ customerName: event.target.value })
-                }
-                className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-[#16866f]"
-                placeholder="Khách lẻ (Bỏ trống nếu khách vãng lai)"
-              />
-              <datalist id="pos-customer-suggestions">
-                {(
-                  customersQuery.data?.items ??
-                  (Array.isArray(customersQuery.data) ? customersQuery.data : [])
-                ).map((c) => (
-                  <option key={c.id} value={`${c.name} - ${c.phone ?? ""}`}>
-                    {c.source}
-                  </option>
-                ))}
-              </datalist>
-            </label>
+            <PosCustomerPicker
+              key={currentTab.id}
+              value={currentTab}
+              isDemo={isDemo}
+              onChange={updateCurrentTab}
+              onCreate={
+                can("customers.create")
+                  ? (typed) => setNewCustomer({ tabId: currentTab.id, typed })
+                  : undefined
+              }
+            />
 
             {/* Discount & Coupon Row */}
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1362,6 +1354,27 @@ export function PosPage() {
         />
       )}
 
+      {newCustomer && (
+        <PosNewCustomerModal
+          typed={newCustomer.typed}
+          onClose={() => {
+            setNewCustomer(null)
+            document.getElementById("pos-customer")?.focus()
+          }}
+          onCreated={(customer, phone) => {
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.id === newCustomer.tabId
+                  ? { ...t, customerName: customer.name, customerId: customer.id, customerPhone: customer.phone ?? phone }
+                  : t
+              )
+            )
+            setNewCustomer(null)
+            document.getElementById("pos-customer")?.focus()
+          }}
+        />
+      )}
+
       {receipt && (
         <ThermalReceiptModal
           receipt={receipt}
@@ -1389,11 +1402,11 @@ function PosShiftModal({
   onShiftUpdated: (shift: PosShiftApi | null) => void
 }) {
   const [registerCode, setRegisterCode] = useState(
-    activeShift?.registerCode || "REG-01"
+    activeShift?.registerCode ?? ""
   )
-  const [openingCash, setOpeningCash] = useState("2000000")
+  const [openingCash, setOpeningCash] = useState("")
   const [actualCash, setActualCash] = useState(
-    String(activeShift?.expectedCash ?? activeShift?.openingCash ?? 2000000)
+    String(activeShift?.expectedCash ?? activeShift?.openingCash ?? "")
   )
   const [note, setNote] = useState("")
   const [reason, setReason] = useState("")
@@ -1530,6 +1543,8 @@ function PosShiftModal({
               <label className="block font-medium text-slate-600">
                 Mã máy thu ngân (Register)
                 <input
+                  required
+                  placeholder="VD: REG-01"
                   value={registerCode}
                   onChange={(e) => setRegisterCode(e.target.value.toUpperCase())}
                   className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-[#16866f]"

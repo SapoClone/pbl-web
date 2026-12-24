@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button"
 import type { CatalogVariant } from "@/api/catalog/variants"
 import type { Branch } from "@/api/platform/branches"
 import type { LedgerEntry, StockIssue, StockLevel, StockReceipt, Stocktake, StockTransfer, Warehouse } from "@/api/inventory/stock"
+import { variantText } from "./VariantPicker"
+import { statusLabels } from "./InventoryTables"
 
 const qty = (value: string | number | null | undefined) => Number(value ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 3 })
 const date = (value?: string | null) => value ? new Date(value).toLocaleString("vi-VN") : "—"
@@ -66,9 +68,14 @@ export function ReceiptActionModal({ receipt, action, pending, error, onClose, o
 
 export function DocumentDetailModal({ document, warehouses, variants, onClose }: { document: Document; warehouses: Warehouse[]; variants: CatalogVariant[]; onClose: () => void }) {
   const warehouseNames = new Map(warehouses.map((item) => [item.id, item.name]))
-  const variantNames = new Map(variants.map((item) => [item.variantId, `${item.name} (${item.skuCode})`]))
+  const variantNames = new Map(variants.map((item) => [item.variantId, variantText(item)]))
   const route = "fromWarehouseId" in document ? `${warehouseNames.get(document.fromWarehouseId) ?? document.fromWarehouseId} → ${warehouseNames.get(document.toWarehouseId) ?? document.toWarehouseId}` : warehouseNames.get(document.warehouseId) ?? document.warehouseId
-  return <Modal title={`Chi tiết phiếu ${document.code}`} onClose={onClose}><div className="mb-4 grid gap-3 sm:grid-cols-3"><Info label="Kho / tuyến kho" value={route} /><Info label="Trạng thái" value={document.status} /><Info label="Ngày tạo" value={date(document.createdAt)} /><Info label="Ghi chú" value={document.note ?? "—"} /></div><TableShell empty={!document.items.length}><table className="w-full min-w-[650px] text-left text-sm"><thead><tr><th>Sản phẩm</th><th>Số lượng</th><th>Đã nhận</th><th>Chênh lệch</th><th>Lý do</th></tr></thead><tbody>{document.items.map((item, index) => <tr key={item.id ?? `${item.skuId}-${index}`}><td>{variantNames.get(item.skuId) ?? item.skuId}</td><td>{qty(item.qty ?? item.transferQty ?? item.snapshotOnHandQty)}</td><td>{qty(item.receivedQty ?? item.countedQty)}</td><td>{qty(item.discrepancyQty ?? item.varianceQty)}</td><td>{item.reason ?? "—"}</td></tr>)}</tbody></table></TableShell></Modal>
+  // the API fills received/difference/reason only for transfers and stocktakes
+  const transfer = "fromWarehouseId" in document
+  const stocktake = !transfer && !("sourceType" in document) && !("reasonCode" in document)
+  const receipt = "sourceType" in document
+  const counted = (value?: string | null) => value == null ? "—" : qty(value)
+  return <Modal title={`Chi tiết phiếu ${document.code}`} onClose={onClose}><div className="mb-4 grid gap-3 sm:grid-cols-3"><Info label="Kho / tuyến kho" value={route} /><Info label="Trạng thái" value={statusLabels[document.status] ?? document.status} /><Info label="Ngày tạo" value={date(document.createdAt)} /><Info label="Ghi chú" value={document.note ?? "—"} /></div><TableShell empty={!document.items.length}><table className={`w-full text-left text-sm ${transfer || stocktake ? "min-w-[650px]" : ""}`}><thead><tr><th>Sản phẩm</th><th>{stocktake ? "Tồn hệ thống" : "Số lượng"}</th>{receipt && <th>Đơn giá</th>}{(transfer || stocktake) && <><th>{stocktake ? "Đã đếm" : "Đã nhận"}</th><th>Chênh lệch</th><th>Lý do</th></>}</tr></thead><tbody>{document.items.map((item, index) => <tr key={item.id ?? `${item.skuId}-${index}`}><td>{variantNames.get(item.skuId) ?? item.skuId}</td><td>{qty(item.qty ?? item.transferQty ?? item.snapshotOnHandQty)}</td>{receipt && <td className="whitespace-nowrap">{item.unitCost == null ? "—" : `${item.unitCost.toLocaleString("vi-VN")} ₫`}</td>}{(transfer || stocktake) && <><td>{counted(item.receivedQty ?? item.countedQty)}</td><td>{counted(item.discrepancyQty ?? item.varianceQty)}</td><td>{item.discrepancyReason ?? item.reason ?? "—"}</td></>}</tr>)}</tbody></table></TableShell></Modal>
 }
 
 export function WarehouseEditModal({ warehouse, branches, pending, error, onClose, onSubmit }: { warehouse: Warehouse; branches: Branch[]; pending: boolean; error?: string; onClose: () => void; onSubmit: (value: Partial<Pick<Warehouse, "name" | "kind" | "branchId" | "isDefault" | "address" | "status">>) => void }) {

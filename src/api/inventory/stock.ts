@@ -5,7 +5,7 @@ const INVENTORY = "/inventory/api/v1"
 export type Warehouse = { id: string; branchId: string | null; code: string; name: string; kind: "BRANCH" | "CENTRAL" | "QUARANTINE"; address: string | null; isDefault: boolean; status: "ACTIVE" | "INACTIVE"; createdAt: string; updatedAt: string }
 export type StockLevel = { branchId: string | null; variantId: string; sku: string | null; name: string | null; variantLabel: string | null; barcode: string | null; warehouseId?: string; warehouseCode?: string; warehouseName?: string; onHand: number; reserved: number; available: number; inTransit?: number; avgUnitCost?: number; valuationAmount?: number; minQuantity: number | null; maxQuantity: number | null; level: "ok" | "below_min" | "out_of_stock"; updatedAt?: string }
 export type StockSummary = { branchId: string | null; skuCount: number; onHand: number; reserved: number; available: number; inTransit?: number; belowMinCount: number; outOfStockCount: number; stockValue: number }
-export type InventoryLine = { id?: string; lineNo?: number; skuId: string; qty?: string; unitCost?: number; transferQty?: string; dispatchedQty?: string; receivedQty?: string; discrepancyQty?: string; inTransitRemainingQty?: string; snapshotOnHandQty?: string; snapshotReservedQty?: string; countedQty?: string | null; varianceQty?: string | null; reason?: string | null }
+export type InventoryLine = { id?: string; lineNo?: number; skuId: string; qty?: string; unitCost?: number; transferQty?: string; dispatchedQty?: string; receivedQty?: string; discrepancyQty?: string; inTransitRemainingQty?: string; discrepancyReason?: string | null; snapshotOnHandQty?: string; snapshotReservedQty?: string; countedQty?: string | null; varianceQty?: string | null; reason?: string | null }
 export type StockReceipt = { id: string; code: string; warehouseId: string; sourceType: string; status: string; note: string | null; createdAt: string; postedAt: string | null; items: InventoryLine[] }
 export type StockIssue = { id: string; code: string; warehouseId: string; reasonCode: string; status: string; note: string | null; createdAt: string; postedAt: string | null; items: InventoryLine[] }
 export type StockTransfer = { id: string; code: string; fromWarehouseId: string; toWarehouseId: string; status: string; note: string | null; createdAt: string; dispatchedAt: string | null; receivedAt: string | null; overdue?: boolean; items: InventoryLine[] }
@@ -21,11 +21,21 @@ export type LedgerEntry = { id: string; branchId: string | null; variantId: stri
 export type ReconciliationReport = { checkedAt: string; checkedBalancesCount: number; consistent: boolean; mismatchesCount: number; mismatches: Array<{ warehouseId: string; skuId: string; kind: "ON_HAND_VS_LEDGER" | "RESERVED_VS_HELD_LINES" | "IN_TRANSIT_VS_TRANSFERS"; balanceValue: string; expectedValue: string; delta: string }> }
 const idempotency = () => ({ headers: { "Idempotency-Key": crypto.randomUUID() } })
 
-export const listStockLevels = async (branchId?: string) => {
-  const { data } = await gatewayClient.get<Page<StockLevel>>(`${INVENTORY}/stock-levels`, { params: { page: 1, limit: 100, sort: "name", order: "asc", ...(branchId ? { branchId } : {}) } })
+export const listStockLevels = async (branchId?: string, filter: { level?: StockLevel["level"]; sort?: "name" | "available"; variantIds?: string } = {}) => {
+  const { data } = await gatewayClient.get<Page<StockLevel>>(`${INVENTORY}/stock-levels`, { params: { page: 1, limit: 100, sort: "name", order: "asc", ...filter, ...(branchId ? { branchId } : {}) } })
   return data
 }
 export const listStock = listStockLevels
+/** Every stock row: `listStockLevels` stops at the first 100. */
+export const listAllStockLevels = async (): Promise<StockLevel[]> => {
+  const getPage = async (page: number) =>
+    (await gatewayClient.get<Page<StockLevel>>(`${INVENTORY}/stock-levels`, { params: { page, limit: 100, sort: "name", order: "asc" } })).data
+  const first = await getPage(1)
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, first.pagination.totalPages - 1) }, (_, index) => getPage(index + 2))
+  )
+  return [first, ...rest].flatMap((page) => page.data)
+}
 export const getStockSummary = async (branchId?: string) => (await gatewayClient.get<StockSummary>(`${INVENTORY}/stock/summary`, { params: branchId ? { branchId } : undefined })).data
 export const listWarehouses = async (branchId?: string) => (await gatewayClient.get<Warehouse[]>(`${INVENTORY}/warehouses`, { params: branchId ? { branchId } : undefined })).data
 export const createWarehouse = async (input: { code: string; name: string; kind: Warehouse["kind"]; branchId?: string | null; isDefault?: boolean; address?: string }) => (await gatewayClient.post<Warehouse>(`${INVENTORY}/warehouses`, input)).data

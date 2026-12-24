@@ -14,7 +14,7 @@ const quantity = (value?: string | number | null) => Number(value ?? 0).toLocale
 const money = (value?: number | null) => value == null ? "—" : `${value.toLocaleString("vi-VN")} ₫`
 const STOCK_PAGE_SIZE = 10
 const date = (value?: string | null) => value ? new Date(value).toLocaleString("vi-VN") : "—"
-const statusLabels: Record<string, string> = { DRAFT: "Nháp", PENDING_APPROVAL: "Chờ duyệt", POSTED: "Đã ghi sổ", CANCELLED: "Đã hủy", DISPATCHED: "Đang chuyển", PARTIALLY_RECEIVED: "Nhận một phần", RECEIVED: "Đã nhận", COUNTING: "Đang kiểm", APPROVED: "Đã duyệt", ACTIVE: "Hoạt động", INACTIVE: "Ngừng hoạt động" }
+export const statusLabels: Record<string, string> = { DRAFT: "Nháp", PENDING_APPROVAL: "Chờ duyệt", POSTED: "Đã ghi sổ", CANCELLED: "Đã hủy", DISPATCHED: "Đang chuyển", PARTIALLY_RECEIVED: "Nhận một phần", RECEIVED: "Đã nhận", COUNTING: "Đang kiểm", APPROVED: "Đã duyệt", ACTIVE: "Hoạt động", INACTIVE: "Ngừng hoạt động" }
 
 function Status({ value }: { value: string }) {
   const done = ["POSTED", "RECEIVED", "APPROVED", "ACTIVE"].includes(value)

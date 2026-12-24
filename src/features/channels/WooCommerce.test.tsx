@@ -8,6 +8,7 @@ import {
   type WooCommerceFormValues
 } from "@/api/integration"
 import type { ChannelConnection } from "@/api/integration"
+import type { InventoryWarehouse } from "@/api/inventory/warehouses"
 import type { Branch } from "@/api/platform/branches"
 import { WooCommerceConnectModal } from "./WooCommerceConnectModal"
 
@@ -26,7 +27,7 @@ const valid: WooCommerceFormValues = {
   consumerSecret: SECRET,
   shopName: "",
   branchId: "b1",
-  warehouseId: ""
+  warehouseId: "w1"
 }
 
 function axiosError(status: number, message = "") {
@@ -46,13 +47,15 @@ describe("validateWooCommerceForm", () => {
       siteUrl: "http://shop.example.com",
       consumerKey: "xx_1",
       consumerSecret: "yy_1",
-      branchId: ""
+      branchId: "",
+      warehouseId: ""
     })
     expect(Object.keys(errors).sort()).toEqual([
       "branchId",
       "consumerKey",
       "consumerSecret",
-      "siteUrl"
+      "siteUrl",
+      "warehouseId"
     ])
   })
   it("rejects a non-URL", () => {
@@ -63,7 +66,8 @@ describe("validateWooCommerceForm", () => {
       siteUrl: "https://shop.example.com",
       consumerKey: "ck_abc",
       consumerSecret: SECRET,
-      branchId: "b1"
+      branchId: "b1",
+      warehouseId: "w1"
     })
   })
 })
@@ -98,6 +102,7 @@ describe("mapWooCommerceError", () => {
 
 describe("WooCommerceConnectModal", () => {
   const branches = [{ id: "b1", name: "CN1" }] as Branch[]
+  const warehouses = [{ id: "w1", name: "Kho 1", branchId: "b1" }] as InventoryWarehouse[]
   beforeEach(() => {
     connectMock.mockReset()
   })
@@ -122,7 +127,7 @@ describe("WooCommerceConnectModal", () => {
     render(
       <WooCommerceConnectModal
         branches={branches}
-        warehouses={[]}
+        warehouses={warehouses}
         onClose={() => undefined}
         onConnected={() => undefined}
       />
@@ -145,7 +150,7 @@ describe("WooCommerceConnectModal", () => {
     render(
       <WooCommerceConnectModal
         branches={branches}
-        warehouses={[]}
+        warehouses={warehouses}
         onClose={() => undefined}
         onConnected={onConnected}
       />
@@ -174,7 +179,7 @@ describe("WooCommerceConnectModal", () => {
     render(
       <WooCommerceConnectModal
         branches={branches}
-        warehouses={[]}
+        warehouses={warehouses}
         connection={connection}
         onClose={() => undefined}
         onConnected={onConnected}
@@ -200,7 +205,8 @@ describe("WooCommerceConnectModal", () => {
       consumerKey: "ck_new",
       consumerSecret: SECRET,
       shopName: "Shop A",
-      branchId: "b1"
+      branchId: "b1",
+      warehouseId: "w1"
     })
     expect(document.body.innerHTML).not.toContain(SECRET)
   })
@@ -209,7 +215,7 @@ describe("WooCommerceConnectModal", () => {
     render(
       <WooCommerceConnectModal
         branches={branches}
-        warehouses={[]}
+        warehouses={warehouses}
         connection={
           {
             id: "c1",
@@ -233,7 +239,7 @@ describe("WooCommerceConnectModal", () => {
     render(
       <WooCommerceConnectModal
         branches={branches}
-        warehouses={[]}
+        warehouses={warehouses}
         onClose={() => undefined}
         onConnected={() => undefined}
       />
@@ -247,7 +253,7 @@ describe("WooCommerceConnectModal", () => {
     render(
       <WooCommerceConnectModal
         branches={branches}
-        warehouses={[]}
+        warehouses={warehouses}
         onClose={() => undefined}
         onConnected={() => undefined}
       />

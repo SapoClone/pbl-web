@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react"
-import { Boxes, Layers, Package, Tag } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Boxes, Package, Tag } from "lucide-react"
 import { DashboardHeader } from "@/shared/dashboard/DashboardHeader"
 import { products as demoDefaultProducts } from "@/shared/dashboard/dashboard.mock"
 import { ProductsTable } from "./ProductsTable"
@@ -11,8 +11,10 @@ import { ProductVariantList } from "./ProductVariantList"
 import { PriceListsPanel } from "./PriceListsPanel"
 import { ProductCombosPanel } from "./ProductCombosPanel"
 import { Button } from "@/components/ui/button"
-import { KpiStatCard } from "@/components/ui/micro-ux"
+import { SegmentedTabs } from "@/components/ui/micro-ux"
 import type { Product } from "@/shared/dashboard/dashboard.types"
+import { stockByVariant, stockStateOf, summarizeProductStock, type VariantStock } from "./productStock"
+import { listAllStockLevels } from "@/api/inventory/stock"
 import {
   createCatalogProduct,
   createCatalogVariant,
@@ -100,19 +102,40 @@ type ProductsBundle = {
   categories: CatalogCategory[]
   brands: CatalogBrand[]
   products: Product[]
+  /** null when the stock request failed */
+  variantStock: Map<string, VariantStock> | null
+  stockFailed: boolean
 }
 
+type ProductsTab = "catalog" | "price-lists" | "combos"
+
+const toTab = (value?: string | null): ProductsTab =>
+  value === "price-lists" || value === "combos" ? value : "catalog"
+
+/** The demo store has no stock API: its rows carry the quantity and the level in `state`. */
+const demoProducts: Product[] = demoDefaultProducts.map((product) => ({
+  ...product,
+  state: "Đang bán",
+  stockInfo: {
+    available: product.stock,
+    level: product.state === "Sắp hết hàng" ? "low" : stockStateOf(product.stock, null),
+    outCount: product.stock > 0 ? 0 : 1,
+    variantCount: 1
+  }
+}))
+
 export const fetchProductsBundle = async (): Promise<ProductsBundle> => {
-  const [loadedCategories, loadedBrands, response, skuMappings, variantRows] = await Promise.all([
+  const [loadedCategories, loadedBrands, response, skuMappings, variantRows, variantStock] = await Promise.all([
     listCategories().catch(() => [] as CatalogCategory[]),
     listBrands().catch(() => [] as CatalogBrand[]),
     fetchAllProducts(),
     queryClient.fetchQuery({ queryKey: ["integration-sku-mappings", ""], queryFn: () => listSkuMappings() }).catch(() => []),
-    fetchAllVariantRows().catch(() => [] as CatalogVariantRow[])
+    fetchAllVariantRows().catch(() => null),
+    listAllStockLevels().then(stockByVariant).catch(() => null)
   ])
 
   const variantsByProductId = new Map<string, CatalogVariantRow[]>()
-  for (const variant of variantRows) {
+  for (const variant of variantRows ?? []) {
     variantsByProductId.set(variant.productId, [...(variantsByProductId.get(variant.productId) ?? []), variant])
   }
 
@@ -120,19 +143,22 @@ export const fetchProductsBundle = async (): Promise<ProductsBundle> => {
   const brandNames = new Map(loadedBrands.map((item) => [item.id, item.name]))
 
   const lazadaByProduct = new Map<string, number>()
-  const shopeeByProduct = new Map<string, number>()
+  const wooByProduct = new Map<string, number>()
   for (const m of skuMappings) {
     if (!m.internalProductId) continue
     if (m.provider === "LAZADA") {
       lazadaByProduct.set(m.internalProductId, (lazadaByProduct.get(m.internalProductId) ?? 0) + 1)
-    } else if (m.provider === "SHOPEE") {
-      shopeeByProduct.set(m.internalProductId, (shopeeByProduct.get(m.internalProductId) ?? 0) + 1)
+    } else if (m.provider === "WOOCOMMERCE") {
+      wooByProduct.set(m.internalProductId, (wooByProduct.get(m.internalProductId) ?? 0) + 1)
     }
   }
 
   const mappedProducts: Product[] = response.map((row) => {
     const variants = variantsByProductId.get(row.id) ?? []
     const defaultVariant = variants[0]
+    const onSale = variants.filter((variant) => variant.status === "active")
+    const prices = (onSale.length > 0 ? onSale : variants).map((variant) => variant.price)
+    const stockInfo = variantStock && variantRows && !row.isCombo ? summarizeProductStock(variants, variantStock) : null
     return {
       id: row.id,
       name: row.name,
@@ -154,8 +180,10 @@ export const fetchProductsBundle = async (): Promise<ProductsBundle> => {
       imageUrls: row.images.map((image) => image.url),
       variantCount: variants.length,
       lazadaSkuCount: lazadaByProduct.get(row.id) ?? 0,
-      shopeeSkuCount: shopeeByProduct.get(row.id) ?? 0,
-      stock: 0,
+      wooSkuCount: wooByProduct.get(row.id) ?? 0,
+      priceRange: prices.length > 0 ? [Math.min(...prices), Math.max(...prices)] : undefined,
+      stockInfo,
+      stock: stockInfo?.available ?? 0,
       price: "—",
       state: row.status === "ACTIVE" ? "Đang bán" : row.status === "DRAFT" ? "Lưu nháp" : row.status === "INACTIVE" ? "Ngừng kinh doanh" : "Đã lưu trữ"
     }
@@ -164,21 +192,22 @@ export const fetchProductsBundle = async (): Promise<ProductsBundle> => {
   return {
     categories: loadedCategories,
     brands: loadedBrands,
-    products: mappedProducts
+    products: mappedProducts,
+    variantStock,
+    stockFailed: variantStock === null || variantRows === null
   }
 }
 
 export function ProductsPage({
-  requestedTab
+  requestedTab,
+  onTabChange
 }: {
   requestedTab?: string | null
+  onTabChange?: (tab: ProductsTab) => void
 } = {}) {
-  void requestedTab
+  const [tab, setTab] = useState<ProductsTab>(() => toTab(requestedTab))
+  useEffect(() => setTab(toTab(requestedTab)), [requestedTab])
   const isDemo = useStoreAuth((s) => Boolean(s.tokens?.isDemo))
-  const scrollToSection = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })
-  }
-
   const cachedBundle = queryClient.getQueryData<ProductsBundle>(["catalog-products-bundle"])
   const [showCreate, setShowCreate] = useState(false)
   const [showCatalogManagement, setShowCatalogManagement] = useState(false)
@@ -186,25 +215,33 @@ export function ProductsPage({
   const [variantProduct, setVariantProduct] = useState<Product | null>(null)
   const [variantsByProduct, setVariantsByProduct] = useState<Record<string, CatalogVariant[] | null>>({})
   const [products, setProducts] = useState<Product[]>(
-    cachedBundle?.products ?? (isDemo ? demoDefaultProducts : [])
+    cachedBundle?.products ?? (isDemo ? demoProducts : [])
   )
   const [categories, setCategories] = useState<CatalogCategory[]>(cachedBundle?.categories ?? [])
   const [brands, setBrands] = useState<CatalogBrand[]>(cachedBundle?.brands ?? [])
   const [attributes, setAttributes] = useState<CatalogProductAttribute[]>([])
+  const [variantStock, setVariantStock] = useState(cachedBundle?.variantStock ?? null)
+  const [stockFailed, setStockFailed] = useState(cachedBundle?.stockFailed ?? false)
   const [loading, setLoading] = useState(!cachedBundle && !isDemo)
   const [error, setError] = useState("")
 
-  const loadProducts = async (forceRefresh = false) => {
-    if (forceRefresh) {
-      await queryClient.invalidateQueries({ queryKey: ["catalog-products-bundle"] })
-    }
+  // Stock moves with every sale, so the cached bundle is only shown while a fresh one loads.
+  const loadProducts = async () => {
     const bundle = await queryClient.fetchQuery({
       queryKey: ["catalog-products-bundle"],
-      queryFn: fetchProductsBundle
+      queryFn: fetchProductsBundle,
+      staleTime: 0
     })
     setCategories(bundle.categories)
     setBrands(bundle.brands)
     setProducts(bundle.products)
+    setVariantStock(bundle.variantStock)
+    setStockFailed(bundle.stockFailed)
+  }
+
+  /** Price range, variant count and stock of the row follow a variant change; the change itself is already saved. */
+  const refreshRows = () => {
+    void loadProducts().catch(() => setError("Đã lưu, nhưng không tải lại được danh sách sản phẩm."))
   }
 
   const handleUpdated = async (id: string, input: Parameters<typeof updateCatalogProduct>[1], status: Product["catalogStatus"]): Promise<void> => {
@@ -212,7 +249,7 @@ export function ProductsPage({
     const result = status && status !== updated.status
       ? await updateCatalogProductStatus(id, status, updated.version)
       : updated
-    await loadProducts(true)
+    await loadProducts()
     setEditingProduct(null)
     void result
   }
@@ -254,6 +291,7 @@ export function ProductsPage({
         ...current,
         [productId]: [...(current[productId] ?? []), created]
       }))
+      refreshRows()
       setError("")
     } catch (error) {
       const message = catalogErrorMessage(error)
@@ -290,6 +328,7 @@ export function ProductsPage({
         ...current,
         [variant.productId]: (current[variant.productId] ?? []).map((item) => item.id === result.id ? result : item)
       }))
+      refreshRows()
     } catch (error) {
       throw new Error(catalogErrorMessage(error) ?? "Không thể cập nhật biến thể.")
     }
@@ -302,6 +341,7 @@ export function ProductsPage({
         ...current,
         [variant.productId]: (current[variant.productId] ?? []).filter((item) => item.id !== variant.id)
       }))
+      refreshRows()
     } catch (error) {
       throw new Error(catalogErrorMessage(error) ?? "Không thể xóa biến thể.")
     }
@@ -338,30 +378,23 @@ export function ProductsPage({
     }
   }
 
-  useEffect(() => {
-    const productIds = products.flatMap((product) => product.id ? [product.id] : [])
-    const missingIds = productIds.filter((id) => !(id in variantsByProduct))
-    if (missingIds.length === 0) return
-    setVariantsByProduct((current) => Object.fromEntries([
-      ...Object.entries(current),
-      ...missingIds.map((id) => [id, null])
-    ]))
-    void Promise.all(missingIds.map(async (productId) => {
-      try {
-        const variants = await listCatalogProductVariants(productId)
-        setVariantsByProduct((current) => ({ ...current, [productId]: variants }))
-        setProducts((current) => current.map((product) => product.id === productId
-          ? { ...product, variantCount: variants.length }
-          : product))
-      } catch (error) {
-        setVariantsByProduct((current) => ({ ...current, [productId]: [] }))
-        setError(catalogErrorMessage(error) ?? "Không thể tải danh sách biến thể của sản phẩm.")
-      }
-    }))
-    // The map is intentionally read as a snapshot; adding it as a dependency would
-    // restart this loader after every individual product response.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [products])
+  const loadVariants = async (product: Product) => {
+    const productId = product.id
+    if (!productId || variantsByProduct[productId]) return
+    setVariantsByProduct((current) => ({ ...current, [productId]: null }))
+    try {
+      const variants = await listCatalogProductVariants(productId)
+      setVariantsByProduct((current) => ({ ...current, [productId]: variants }))
+      setError("")
+    } catch (error) {
+      setVariantsByProduct((current) => {
+        const next = { ...current }
+        delete next[productId]
+        return next
+      })
+      setError(catalogErrorMessage(error) ?? "Không thể tải danh sách biến thể của sản phẩm.")
+    }
+  }
 
   const handleCreateAttribute = async (productId: string, name: string) => {
     const normalizedName = normalizeAttributeName(name)
@@ -422,66 +455,28 @@ export function ProductsPage({
     setBrands((current) => current.filter((item) => item.id !== id))
   }
 
-  const stats = useMemo(() => {
-    const activeCount = products.filter((p) => p.state === "Đang bán").length
-    const comboCount = products.filter((p) => Boolean(p.isCombo)).length
-    const mappedCount = products.filter(
-      (p) => (p.lazadaSkuCount ?? 0) > 0 || (p.shopeeSkuCount ?? 0) > 0
-    ).length
-    return { activeCount, comboCount, mappedCount }
-  }, [products])
-
   return (
     <main className="mx-auto max-w-[1520px] py-7">
       <DashboardHeader
         section="products"
-        onCreate={() => setShowCreate(true)}
+        onCreate={tab === "catalog" ? () => setShowCreate(true) : undefined}
       />
 
-      <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiStatCard
-          label="Tổng sản phẩm danh mục"
-          value={products.length}
-          hint={`${stats.activeCount} sản phẩm đang mở bán`}
-          icon={Package}
-          tone="emerald"
-          loading={loading}
-          onClick={() => scrollToSection("product-catalog")}
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SegmentedTabs
+          ariaLabel="Phân mục quản lý Sản phẩm"
+          value={tab}
+          onChange={(next) => {
+            setTab(next)
+            onTabChange?.(next)
+          }}
+          tabs={[
+            { value: "catalog", label: "Sản phẩm", icon: Package },
+            { value: "price-lists", label: "Bảng giá", icon: Tag },
+            { value: "combos", label: "Combo", icon: Boxes }
+          ]}
         />
-        <KpiStatCard
-          label="Đã đồng bộ Sàn TMĐT"
-          value={stats.mappedCount}
-          hint="Sản phẩm đã liên kết SKU Lazada / Shopee"
-          icon={Layers}
-          tone="sky"
-          loading={loading}
-          onClick={() => scrollToSection("product-catalog")}
-        />
-        <KpiStatCard
-          label="Bảng giá Đa kênh"
-          value="POS · Sàn · Web"
-          hint="Tách giá bán lẻ & giá bù chiết khấu sàn"
-          icon={Tag}
-          tone="amber"
-          onClick={() => scrollToSection("product-price-lists")}
-        />
-        <KpiStatCard
-          label="Gói sản phẩm Combo"
-          value={isDemo ? 2 : stats.comboCount}
-          hint="Bán theo bộ giúp tăng giá trị giỏ hàng"
-          icon={Boxes}
-          tone="indigo"
-          loading={loading}
-          onClick={() => scrollToSection("product-combos")}
-        />
-      </section>
-
-      <section id="product-catalog" className="scroll-mt-6">
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-[#163d36]">Danh mục sản phẩm</h2>
-            <p className="mt-1 text-xs text-slate-500">Quản lý sản phẩm, biến thể, danh mục và thương hiệu.</p>
-          </div>
+        {tab === "catalog" && (
           <Button
             type="button"
             variant="outline"
@@ -490,7 +485,8 @@ export function ProductsPage({
           >
             Quản lý danh mục &amp; thương hiệu
           </Button>
-        </div>
+        )}
+      </div>
 
       {error && (
         <p
@@ -501,16 +497,25 @@ export function ProductsPage({
         </p>
       )}
 
+      {tab === "catalog" && (
         <ProductsTable
-          section="products"
           products={products}
           loading={loading}
+          stockFailed={stockFailed}
+          onRetryStock={() => void loadProducts().catch(() => setError("Không thể tải dữ liệu sản phẩm."))}
           onEdit={setEditingProduct}
-          renderVariants={(product) => (
+          onOpenVariants={(product) => void loadVariants(product)}
+          renderVariants={(product) => product.id && !(product.id in variantsByProduct) ? (
+            <p className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+              Không tải được biến thể.
+              <Button type="button" variant="outline" size="sm" onClick={() => void loadVariants(product)}>Tải lại biến thể</Button>
+            </p>
+          ) : (
             <ProductVariantList
               embedded
               product={product}
               variants={product.id ? variantsByProduct[product.id] ?? null : []}
+              variantStock={product.isCombo || stockFailed ? null : variantStock}
               attributes={[]}
               onClose={() => undefined}
               onAddVariant={() => void handleOpenVariantForm(product)}
@@ -520,24 +525,18 @@ export function ProductsPage({
           )}
           onDelete={handleProductDeleted}
         />
-      </section>
+      )}
 
-      <section id="product-price-lists" className="mt-10 scroll-mt-6 border-t border-slate-200 pt-8">
-        <h2 className="mb-1 text-lg font-bold text-[#163d36]">Bảng giá theo kênh bán</h2>
-        <p className="mb-5 text-xs text-slate-500">Thiết lập giá bán cho POS, sàn thương mại điện tử và website.</p>
-        <PriceListsPanel />
-      </section>
+      {tab === "price-lists" && <PriceListsPanel />}
 
-      <section id="product-combos" className="mt-10 scroll-mt-6 border-t border-slate-200 pt-8">
-        <h2 className="mb-1 text-lg font-bold text-[#163d36]">Sản phẩm Combo</h2>
-        <p className="mb-5 text-xs text-slate-500">Tạo và quản lý các gói sản phẩm bán theo bộ.</p>
+      {tab === "combos" && (
         <ProductCombosPanel
           products={products}
           categories={categories}
           brands={brands}
-          onReloadProducts={() => loadProducts(true)}
+          onReloadProducts={() => loadProducts()}
         />
-      </section>
+      )}
 
       {showCreate && (
         <ProductCreateForm

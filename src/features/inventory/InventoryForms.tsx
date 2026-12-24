@@ -5,6 +5,7 @@ import type { CatalogVariant } from "@/api/catalog/variants"
 import type { Stocktake, Warehouse } from "@/api/inventory/stock"
 import type { Branch } from "@/api/platform/branches"
 import type { PurchaseOrder, Supplier } from "@/api/inventory/procurement"
+import { VariantPicker, emptyPickerValue, pickerRows } from "./VariantPicker"
 
 export type InventoryFormMode =
   | "receipt"
@@ -52,7 +53,7 @@ const titles: Record<InventoryFormMode, { title: string; description: string }> 
     receipt: {
       title: "Tạo phiếu nhập kho",
       description:
-        "Thêm một hoặc nhiều dòng SKU. Có thể lưu nháp hoặc ghi sổ tăng tồn ngay."
+        "Chọn sản phẩm rồi nhập số lượng cho từng phân loại nhận được. Có thể lưu nháp hoặc ghi sổ tăng tồn ngay."
     },
     issue: {
       title: "Tạo phiếu xuất kho",
@@ -94,6 +95,7 @@ export function InventoryForm({
   destinationWarehouseOptions,
   initialWarehouseId,
   variants,
+  variantsStatus,
   branches,
   suppliers = [],
   purchaseOrders = [],
@@ -107,6 +109,7 @@ export function InventoryForm({
   destinationWarehouseOptions?: Warehouse[]
   initialWarehouseId?: string
   variants: CatalogVariant[]
+  variantsStatus?: "pending" | "error" | "success"
   branches: Branch[]
   suppliers?: Supplier[]
   purchaseOrders?: PurchaseOrder[]
@@ -138,6 +141,10 @@ export function InventoryForm({
   const [sourceType, setSourceType] = useState<NonNullable<InventorySubmitValue["sourceType"]>>("MANUAL")
   const [supplierId, setSupplierId] = useState("")
   const [purchaseOrderId, setPurchaseOrderId] = useState("")
+  const [picked, setPicked] = useState(emptyPickerValue)
+  // purchase-order receipts keep the order's fixed lines
+  const usePicker = mode === "receipt" && sourceType !== "PURCHASE_ORDER"
+  const pickedRows = usePicker ? pickerRows(picked, variants) : []
 
   const availablePurchaseOrders = useMemo(
     () => purchaseOrders.filter((item) => item.warehouseId === warehouseId && ["APPROVED", "PARTIALLY_RECEIVED"].includes(item.status)),
@@ -208,8 +215,10 @@ export function InventoryForm({
     setLines((prev) => (prev.length > 1 ? prev.filter((l) => l.id !== id) : prev))
   }
 
-  const totals = useMemo(() => {
-    return lines.reduce(
+  const totals = (usePicker
+    ? pickedRows.map((row) => ({ qty: row.qty, unitCost: row.cost }))
+    : lines
+  ).reduce(
       (acc, l) => {
         const q = Number(l.qty) || 0
         const c = Number(l.unitCost) || 0
@@ -220,7 +229,6 @@ export function InventoryForm({
       },
       { qty: 0, amount: 0 }
     )
-  }, [lines])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -264,7 +272,14 @@ export function InventoryForm({
 
     const validLines: InventoryFormLineInput[] = []
     const seenSkus = new Set<string>()
-    for (const line of lines) {
+    if (usePicker && !pickedRows.length)
+      return setLocalError("Vui lòng nhập số lượng cho ít nhất một phân loại.")
+    const draftLines = usePicker
+      ? pickedRows.map((row) => ({ skuId: row.variant.variantId, sku: row.variant.skuCode, qty: row.qty, unitCost: row.cost }))
+      : lines.map((line) => ({ ...line, sku: "" }))
+    for (const line of draftLines) {
+      if (usePicker && !line.qty)
+        return setLocalError(`${line.sku}: đã nhập giá vốn nhưng chưa nhập số lượng.`)
       if (!line.skuId || !line.qty || Number(line.qty) <= 0) {
         return setLocalError(
           "Vui lòng chọn sản phẩm và nhập số lượng dương cho tất cả các dòng."
@@ -584,10 +599,20 @@ export function InventoryForm({
                 <div className="sm:col-span-2">
                   <div className="mb-2 flex items-center">
                     <span className={labelClass}>
-                      Danh sách hàng hóa ({lines.length} dòng) *
+                      Danh sách hàng hóa ({usePicker ? pickedRows.length : lines.length} dòng) *
                     </span>
                   </div>
 
+                  {usePicker ? (
+                    <VariantPicker
+                      variants={variants}
+                      variantsStatus={variantsStatus}
+                      warehouseId={warehouseId}
+                      value={picked}
+                      onChange={setPicked}
+                      costLabel="Giá vốn (₫)"
+                    />
+                  ) : (
                   <div className="space-y-2.5 overflow-visible rounded-xl border border-slate-200 bg-slate-50/50 p-3">
                     {lines.map((line, index) => (
                       <div
@@ -715,6 +740,7 @@ export function InventoryForm({
                       </button>
                     )}
                   </div>
+                  )}
 
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#f4fbf8] px-3.5 py-2 text-xs text-slate-600">
                     <span>

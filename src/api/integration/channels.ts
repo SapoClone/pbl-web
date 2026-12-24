@@ -139,7 +139,7 @@ export type ChannelConnectionHealth = {
 export type CreateChannelConnectionInput = {
   provider: MarketplaceProvider
   branchId: string
-  warehouseId?: string
+  warehouseId: string
   externalShopId?: string
   shopName?: string
   safetyStockBuffer?: number
@@ -153,7 +153,7 @@ export type CreateChannelConnectionInput = {
 
 export type UpdateChannelConnectionInput = {
   shopName?: string
-  warehouseId?: string | null
+  warehouseId?: string
   safetyStockBuffer?: number
   stockAllocationPercent?: number
   autoSyncInventory?: boolean
@@ -535,6 +535,11 @@ export const disconnectChannelConnection = async (connectionId: string) => {
     `${BASE_PATH}/connections/${connectionId}`
   )
   return data
+}
+
+/** Takes a disconnected shop out of the list; its order history and SKU matches are kept */
+export const removeChannelConnection = async (connectionId: string) => {
+  await gatewayClient.post(`${BASE_PATH}/connections/${connectionId}/remove`)
 }
 
 // ============================================================================

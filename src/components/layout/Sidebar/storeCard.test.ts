@@ -24,6 +24,11 @@ describe("sidebar store card", () => {
   it("shows a store on the Free plan as Free, not as Pro", () => {
     expect(storeCard({ isDemo: false, context: context() }).planName).toBe("Free")
   })
+  it("does not repeat \"Gói\" when the plan name already starts with it", () => {
+    const plan = { code: "pro", name: "Gói Chuyên nghiệp (Pro)", isExpiringSoon: false, expiresAt: null }
+    // the sidebar writes "Gói " in front of this
+    expect(storeCard({ isDemo: false, context: context({ plan }) }).planName).toBe("Chuyên nghiệp (Pro)")
+  })
   it("shows no plan and no branch count while the context is unknown", () => {
     expect(storeCard({ isDemo: false, tokenTenantName: "Quán A" })).toEqual({ name: "Quán A", planName: null, branchText: null })
   })

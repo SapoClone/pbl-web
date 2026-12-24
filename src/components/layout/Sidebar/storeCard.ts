@@ -13,7 +13,8 @@ export function storeCard(input: { isDemo: boolean; context?: TenantContext; tok
   if (isDemo) return { name: tokenTenantName ?? "Mộc Store", planName: "Pro", branchText: "3/5 chi nhánh" }
   return {
     name: context?.tenant.name ?? tokenTenantName ?? "Cửa hàng của bạn",
-    planName: context?.plan.name ?? null,
+    // the sidebar writes "Gói " itself, and real plan names already start with it
+    planName: context?.plan.name.replace(/^gói\s+/i, "") ?? null,
     branchText: context ? `${context.branchCount} chi nhánh` : null
   }
 }

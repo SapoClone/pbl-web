@@ -58,8 +58,8 @@ export function SubscriptionPlans() {
   const plans = useQuery({ queryKey: ["store-plans"], queryFn: listStorePlans, enabled: !isDemo })
   const current = useQuery({ queryKey: ["current-subscription"], queryFn: getCurrentSubscription, enabled: !isDemo })
   
-  const displayPlans = isDemo || plans.isError ? DEMO_PLANS : plans.data
-  const displaySubscription = isDemo || current.isError ? DEMO_SUBSCRIPTION : current.data
+  const displayPlans = isDemo ? DEMO_PLANS : plans.data
+  const displaySubscription = isDemo ? DEMO_SUBSCRIPTION : current.data
 
   if ((plans.isLoading || current.isLoading) && !isDemo) {
     return <section className="mb-7 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Đang tải thông tin gói dịch vụ...</section>

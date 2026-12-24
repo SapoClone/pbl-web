@@ -177,12 +177,12 @@ Everything below comes from the source; I did not run the app. `src` means `/hom
 
 ## 4. Products (`/products?tab=catalog|price-lists|combos`, `ProductsPage.tsx` and siblings)
 
-- Tab control: `ariaLabel="Phân mục quản lý Sản phẩm"` with tabs "Danh mục Sản phẩm", "Bảng giá theo Kênh bán", "Sản phẩm Combo (Bundle)". The sidebar children are "Danh mục sản phẩm" / "Bảng giá đa kênh" / "Sản phẩm Combo".
-- KPI cards: "Tổng sản phẩm danh mục", "Đã đồng bộ Sàn TMĐT", "Bảng giá Đa kênh", "Gói sản phẩm Combo".
+- Tab control: `ariaLabel="Phân mục quản lý Sản phẩm"` with tabs "Sản phẩm", "Bảng giá", "Combo". The sidebar children are "Danh mục sản phẩm" / "Bảng giá đa kênh" / "Sản phẩm Combo".
+- Stock filter buttons (group "Lọc theo tồn kho"): "Tất cả", "Hết hàng", "Cần nhập thêm" (low, or some variants out), "Còn hàng". Stock is summed over the branches the member may see. Rows are sorted "Cần chú ý trước", 20 per page.
 - **Catalog tab** (real API):
   - Header "Thêm mới" opens the create form. Button "Quản lý danh mục & thương hiệu" opens the catalog management dialog.
   - Search placeholder "Tìm tên sản phẩm, mã SKU...". Filter selects: `aria-label` "Lọc theo loại sản phẩm" (Tất cả / SP đơn lẻ / Gói Combo) and "Lọc theo trạng thái sản phẩm" (Tất cả / Đang bán / Lưu nháp / Ngừng kinh doanh / Đã lưu trữ).
-  - Row icon buttons carry `aria-label` and `title`: `Xem biến thể của {name}` (title "Xem biến thể"), `Chỉnh sửa {name}` (title "Chỉnh sửa sản phẩm"), `Xóa {name}` (title "Xóa sản phẩm").
+  - Row icon buttons carry `aria-label` and `title`: `Xem biến thể của {name}` / `Ẩn biến thể của {name}` (opens or closes the inline variants row), `Chỉnh sửa {name}` (title "Chỉnh sửa sản phẩm"), `Xóa {name}` (title "Xóa sản phẩm").
   - Delete uses `window.confirm("Xóa sản phẩm {name}? Các biến thể liên quan cũng sẽ được lưu trữ.")`.
   - Empty state title "Không tìm thấy sản phẩm".
   - **Create product dialog** (h2 "Thêm sản phẩm", id `create-product-title`; close button `aria-label="Đóng"`):

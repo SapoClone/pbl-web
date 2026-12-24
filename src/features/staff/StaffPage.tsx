@@ -312,15 +312,17 @@ function MembersPanel() {
     onError: () => setError("Không thể xóa nhân viên. Không thể xóa chủ cửa hàng hoặc tài khoản hiện tại.")
   })
 
-  const rawMembers = isDemo || membersQuery.isError ? demoMembers : membersQuery.data ?? []
+  const rawMembers = isDemo ? demoMembers : membersQuery.data ?? []
   const members = useMemo(() => {
     if (statusFilter === "all") return rawMembers
     return rawMembers.filter((m) => m.status === statusFilter)
   }, [rawMembers, statusFilter])
 
-  const roles = isDemo || rolesQuery.isError ? DEMO_ROLES : (rolesQuery.data ?? []).filter((role) => !role.isOwner)
-  const branches: Array<{ id: string; name: string }> = isDemo || branchesQuery.isError ? DEMO_STAFF_BRANCHES : (branchesQuery.data?.data ?? [])
-  const summary = isDemo || summaryQuery.isError ? DEMO_SUMMARY : summaryQuery.data
+  const roles = isDemo ? DEMO_ROLES : (rolesQuery.data ?? []).filter((role) => !role.isOwner)
+  const branches: Array<{ id: string; name: string }> = isDemo ? DEMO_STAFF_BRANCHES : (branchesQuery.data?.data ?? [])
+  const summary = isDemo ? DEMO_SUMMARY : summaryQuery.data
+  // a failed load shows a dash, not a count of zero
+  const unknown = !isDemo && membersQuery.isError && !summary ? "—" : undefined
   // the numbers are still on their way: placeholders, never a "0"
   const summaryLoading = !isDemo && !summary && (summaryQuery.isLoading || membersQuery.isLoading)
   const filteredMembers = useMemo(
@@ -392,10 +394,10 @@ function MembersPanel() {
       </header>
 
       <div className="mb-5 grid gap-4 md:grid-cols-4">
-        <Summary loading={summaryLoading} label="Tổng thành viên" value={summary?.total ?? members.length} />
-        <Summary loading={summaryLoading} label="Đang hoạt động" value={summary?.active ?? members.filter((m) => m.status === "active").length} />
-        <Summary loading={summaryLoading} label="Đang khóa" value={summary?.locked ?? members.filter((m) => m.status === "locked").length} />
-        <Summary loading={summaryLoading} label="Đang làm việc" value={summary?.onShift ?? 0} />
+        <Summary loading={summaryLoading} label="Tổng thành viên" value={unknown ?? summary?.total ?? members.length} />
+        <Summary loading={summaryLoading} label="Đang hoạt động" value={unknown ?? summary?.active ?? members.filter((m) => m.status === "active").length} />
+        <Summary loading={summaryLoading} label="Đang khóa" value={unknown ?? summary?.locked ?? members.filter((m) => m.status === "locked").length} />
+        <Summary loading={summaryLoading} label="Đang làm việc" value={unknown ?? summary?.onShift ?? 0} />
       </div>
 
       {membersQuery.isError && !isDemo && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">Không thể tải danh sách thành viên.</p>}
@@ -463,7 +465,7 @@ function MembersPanel() {
   )
 }
 
-function Summary({ label, value, loading = false }: { label: string; value: number; loading?: boolean }) {
+function Summary({ label, value, loading = false }: { label: string; value: number | string; loading?: boolean }) {
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="text-xs text-slate-500">{label}</p>

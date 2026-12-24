@@ -8,7 +8,7 @@ export type ConnectWooCommerceInput = {
   consumerSecret: string
   shopName?: string
   branchId: string
-  warehouseId?: string
+  warehouseId: string
 }
 
 export type WooCommerceFormValues = {
@@ -21,7 +21,7 @@ export type WooCommerceFormValues = {
 }
 
 export type WooCommerceFieldErrors = Partial<
-  Record<"siteUrl" | "consumerKey" | "consumerSecret" | "branchId", string>
+  Record<"siteUrl" | "consumerKey" | "consumerSecret" | "branchId" | "warehouseId", string>
 >
 
 export function validateWooCommerceForm(
@@ -49,6 +49,9 @@ export function validateWooCommerceForm(
   if (!values.branchId) {
     errors.branchId = "Vui lòng chọn chi nhánh nhận đơn hàng."
   }
+  if (!values.warehouseId) {
+    errors.warehouseId = "Vui lòng chọn kho xuất hàng."
+  }
   return errors
 }
 
@@ -61,7 +64,7 @@ export function buildConnectWooCommerceInput(
     consumerSecret: values.consumerSecret.trim(),
     ...(values.shopName.trim() ? { shopName: values.shopName.trim() } : {}),
     branchId: values.branchId,
-    ...(values.warehouseId ? { warehouseId: values.warehouseId } : {})
+    warehouseId: values.warehouseId
   }
 }
 

@@ -47,11 +47,14 @@ const COMBO_SAVINGS_PCT = Math.round((COMBO_SAVINGS / COMBO_SUM_RETAIL) * 100)
 const BUILDER_SAVINGS = `Khách mua Combo tiết kiệm ngay ${vnd(COMBO_SAVINGS)} ₫ (-${COMBO_SAVINGS_PCT}%)`
 const CARD_SAVINGS = `Khách tiết kiệm ${vnd(COMBO_SAVINGS)} ₫ (-${COMBO_SAVINGS_PCT}%)`
 
+/** The row names a product's status only when it is not "Đang bán". */
+const NOT_ON_SALE = /Lưu nháp|Ngừng kinh doanh|Đã lưu trữ/
+
 const products = [catalog.products.arabica, catalog.products.robusta, catalog.products.phin]
 
 /**
- * Since the product/variant consolidation every product has TWO table rows: the product row and the inline row with
- * its variants panel. Scope to the row that carries the edit button so a name never matches both.
+ * An opened product has TWO table rows: the product row and the inline row with its variants panel. Scope to the row
+ * that carries the edit button so a name never matches both.
  */
 const productRow = (page: Page, name: string) =>
   page.getByRole("row").filter({ has: page.getByRole("button", { name: `Chỉnh sửa ${name}` }) })
@@ -59,6 +62,13 @@ const productRow = (page: Page, name: string) =>
 /** The inline variants row of a product is the one whose heading reads "Biến thể của <name>". */
 const variantsPanel = (page: Page, name: string) =>
   page.getByRole("row").filter({ hasText: `Biến thể của ${name}` })
+
+/** The variants panel is closed until its row is opened. */
+const openVariants = (page: Page, name: string) =>
+  page.getByRole("button", { name: `Xem biến thể của ${name}` }).click()
+
+/** One line of the variants panel: its SKU and its price. */
+const variantLineOf = (panel: Locator, sku: string) => panel.getByTestId(`variant-${sku}`)
 
 const catalogDialog = (page: Page) => page.getByRole("dialog", { name: "Quản lý danh mục & thương hiệu" })
 
@@ -106,9 +116,7 @@ async function expectComboCard(card: Locator) {
 
 /**
  * Creates one product through "Thêm mới", unless a previous run of this spec already created it.
- * UX/app finding: after saving, ProductsPage.handleCreated calls queryClient.fetchQuery with the SAME key it has
- * already cached, so the table keeps showing the old list - a new product is invisible until a full page reload.
- * The reload below is therefore both the workaround and the persistence proof the flow asks for.
+ * The new row shows without a reload; the reload is the persistence proof the flow asks for.
  */
 async function createProductIfMissing(page: Page, product: { name: string; description: string }) {
   if ((await productRow(page, product.name).count()) > 0) return
@@ -123,19 +131,21 @@ async function createProductIfMissing(page: Page, product: { name: string; descr
   await dialog.getByLabel("Mô tả").fill(product.description)
   await dialog.getByRole("button", { name: "Lưu sản phẩm" }).click()
   await expect(dialog).toBeHidden()
+  await expect(productRow(page, product.name)).toBeVisible()
   await page.reload()
   await settled(page)
 }
 
 /**
- * Adds the one variant of a product in its always-visible inline panel when the list is still empty (a second run
+ * Adds the one variant of a product in its inline panel when the list is still empty (a second run
  * finds the variant already there). The panel heading doubles as the wait for the variants request to settle.
  */
 async function ensureVariant(page: Page, product: { name: string; sku: string; price: number }) {
+  await openVariants(page, product.name)
   const panel = variantsPanel(page, product.name)
   await expect(panel.getByRole("heading", { name: `Biến thể của ${product.name}`, level: 2 })).toBeVisible()
   const empty = panel.getByText("Sản phẩm chưa có biến thể.")
-  const variantLine = panel.getByText(`SKU: ${product.sku} · ${vnd(product.price)} ₫`)
+  const variantLine = variantLineOf(panel, product.sku)
   await expect(empty.or(variantLine).first()).toBeVisible()
   if (await empty.isVisible()) {
     await panel.getByRole("button", { name: "Thêm biến thể" }).click()
@@ -146,7 +156,7 @@ async function ensureVariant(page: Page, product: { name: string; sku: string; p
     await form.getByRole("button", { name: "Tạo biến thể" }).click()
     await expect(form).toBeHidden()
   }
-  await expect(variantLine).toBeVisible()
+  await expect(variantLine).toContainText(`${vnd(product.price)} ₫`)
   await expect(panel).toContainText("1 biến thể")
 }
 
@@ -263,7 +273,7 @@ test("F03.2 The three products are created and listed, an empty product name is 
       const row = productRow(page, product.name)
       await expect(row).toContainText(catalog.category)
       await expect(row).toContainText(catalog.brand)
-      await expect(row).toContainText("Đang bán")
+      await expect(row).not.toContainText(NOT_ON_SALE)
       // the description is not a stable part of the row text after the redesign; F03.5 reads it from the edit form
     })
   }
@@ -276,7 +286,7 @@ test("F03.2 The three products are created and listed, an empty product name is 
       await expect(row).toBeVisible()
       await expect(row).toContainText(catalog.category)
       await expect(row).toContainText(catalog.brand)
-      await expect(row).toContainText("Đang bán")
+      await expect(row).not.toContainText(NOT_ON_SALE)
     }
   })
 })
@@ -311,8 +321,9 @@ test("F03.3 Each product gets a variant with its SKU and price; a duplicate SKU 
     await page.reload()
     await settled(page)
     for (const product of products) {
+      await openVariants(page, product.name)
       const panel = variantsPanel(page, product.name)
-      await expect(panel.getByText(`SKU: ${product.sku} · ${vnd(product.price)} ₫`)).toBeVisible()
+      await expect(variantLineOf(panel, product.sku)).toContainText(`${vnd(product.price)} ₫`)
       await expect(panel).toContainText("1 biến thể")
     }
   })
@@ -332,7 +343,6 @@ test("F03.4 Search, the status filter and the empty state", async ({ page, step 
 
   await step("Searching the Arabica name finds exactly that product", async () => {
     await search.fill(catalog.products.arabica.name)
-    // one product row and its inline variants row, plus the header
     await expect(
       page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Chỉnh sửa / }) }),
     ).toHaveCount(1)
@@ -458,8 +468,7 @@ test("F03.7 The wholesale price list stores a price per SKU for Arabica", async 
   await step("Open the price-list section", async () => {
     await page.goto("/products?tab=price-lists")
     await settled(page)
-    // PR #25/#26 removed the tab control: every section is on the one page now
-    await expect(page.getByRole("heading", { name: "Bảng giá theo kênh bán", level: 2 })).toBeVisible()
+    await expect(page.getByRole("tab", { name: "Bảng giá" })).toHaveAttribute("aria-selected", "true")
     await expect(page.getByRole("button", { name: "Tạo bảng giá mới" })).toBeVisible()
     // wait for the GET before deciding whether to create our list
     await expect(page.getByText("Chưa có bảng giá nào phù hợp").or(priceListRow(page)).first()).toBeVisible()
@@ -475,11 +484,6 @@ test("F03.7 The wholesale price list stores a price per SKU for Arabica", async 
     await expect(dialog).toBeHidden()
     await expect(page.getByRole("status").filter({ hasText: `Đã tạo bảng giá "${catalog.priceList.name}"` })).toBeVisible()
     await expect(priceListRow(page)).toHaveCount(1)
-  })
-
-  await step("The 'Bảng giá Đa kênh' KPI card is on the page", async () => {
-    // UX finding: this KPI is a fixed text ("POS · Sàn · Web"), it does not count the price lists as the flow text says
-    await expect(page.getByRole("button", { name: /Bảng giá Đa kênh/ })).toContainText("POS · Sàn · Web")
   })
 
   await step("Open the SKU matrix and give Arabica the wholesale price", async () => {
@@ -505,7 +509,7 @@ test("F03.7 The wholesale price list stores a price per SKU for Arabica", async 
   await step("After a reload the list is still there and reopening its matrix shows the saved price", async () => {
     await page.reload()
     await settled(page)
-    await expect(page.getByRole("heading", { name: "Bảng giá theo kênh bán", level: 2 })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Tạo bảng giá mới" })).toBeVisible()
     await expect(priceListRow(page)).toHaveCount(1)
     const detail = priceListDetailLoaded(page)
     await priceListRow(page).getByRole("button", { name: "Bảng giá SKU" }).click()
@@ -525,15 +529,11 @@ test("F03.8 Combo: build a combo from two variants of the catalogue", async ({ p
   // Detected by name in GET /catalog/api/v1/products with isCombo=true; no duplicate is ever created.
   const existing = await findComboByName()
 
-  await step("The 'Gói sản phẩm Combo' KPI card opens the combo section of the redesigned products page", async () => {
+  await step("The 'Combo' tab opens the combo section of the products page", async () => {
     await page.goto("/products")
     await settled(page)
     await expect(page.getByRole("heading", { name: "Sản phẩm", level: 1 })).toBeVisible()
-    const kpi = page.getByRole("button", { name: /Gói sản phẩm Combo/ })
-    await expect(kpi).toBeVisible()
-    await kpi.click()
-    // The tab control is gone: the builder lives in the "Sản phẩm Combo" section further down the same page.
-    await expect(page.getByRole("heading", { name: "Sản phẩm Combo", level: 2 })).toBeVisible()
+    await page.getByRole("tab", { name: "Combo" }).click()
     await expect(page.getByRole("button", { name: "Tạo gói Combo mới" })).toBeVisible()
   })
 
@@ -623,7 +623,7 @@ test("F03.8 Combo: build a combo from two variants of the catalogue", async ({ p
 /** The saved combo card shows the price of its own variant (fixed in pbl-web #30: the page never set retailPrice). */
 test("F03.8 The saved Combo price is shown on its card", async ({ page, step }) => {
   // The serial F03.8 test above leaves the combo in the shared store; only the display assertion is missing from it.
-  await page.goto("/products")
+  await page.goto("/products?tab=combos")
   await settled(page)
   await step("The combo card shows the price saved in the builder", async () => {
     const card = comboCard(page)

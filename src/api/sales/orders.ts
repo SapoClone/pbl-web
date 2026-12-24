@@ -408,6 +408,7 @@ export type PosCheckoutInput = {
   branchId: string
   /** A POS sale belongs to an open shift of its branch */
   shiftId: string
+  customerId?: string
   customerName?: string
   lines: Array<{ variantId: string; qty: number }>
   orderDiscountType?: "FIXED" | "PERCENT"
