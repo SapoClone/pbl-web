@@ -114,6 +114,12 @@ describe("POS checkout", () => {
     await waitFor(() => expect(ordersApi.posCheckout).toHaveBeenCalledWith(expect.objectContaining({ shiftId: "sh2" })))
   })
 
+  it("shows no picture for a product that has none", async () => {
+    renderPos()
+    const card = (await screen.findByText("Ao thun - M")).closest("button")!
+    expect(card.querySelector("img")).toBeNull()
+  })
+
   it("does not sell without a shift: it asks the cashier to open one", async () => {
     renderPos()
     await screen.findByText(/Chưa có ca: mở ca để bán/)
