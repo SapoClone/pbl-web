@@ -58,4 +58,11 @@ describe("Channels page: remove a disconnected shop", () => {
     await screen.findByRole("button", { name: /Cập nhật key/ })
     expect(screen.queryByRole("button", { name: "Xóa" })).toBeNull()
   })
+
+  it("counts connected shops without looking like a limit", async () => {
+    list.mockResolvedValue([{ ...woo, status: "DISCONNECTED" }])
+    renderPage()
+    await screen.findByText("Trên tổng 1 gian hàng")
+    expect(screen.queryByText("0 / 1")).toBeNull()
+  })
 })
