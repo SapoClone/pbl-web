@@ -231,14 +231,14 @@ export function SettingsPage() {
       )
   })
 
-  const tenant = isDemo || tenantQuery.isError ? demoTenant : tenantQuery.data
+  const tenant = isDemo ? demoTenant : tenantQuery.data
   const tenantValues = {
     name: tenantForm.name ?? tenant?.name ?? "",
     phone: tenantForm.phone ?? tenant?.phone ?? "",
     email: tenantForm.email ?? tenant?.email ?? "",
     address: tenantForm.address ?? tenant?.address ?? ""
   }
-  const branches = isDemo || branchesQuery.isError ? demoBranches : branchesQuery.data?.data ?? []
+  const branches = isDemo ? demoBranches : branchesQuery.data?.data ?? []
 
   const submitTenant = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
