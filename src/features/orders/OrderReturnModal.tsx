@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { isAxiosError } from "axios"
 import { CheckCircle2, Clock3, Minus, Package, Plus, RotateCcw, X } from "lucide-react"
-import { apiErrorCode } from "@/api/error-code"
+import { apiErrorCode, gotNoAnswer } from "@/api/error-code"
 import { listStockLevels } from "@/api/inventory/stock"
 import { createOrderReturn, getOrder, type OrderApi } from "@/api/sales/orders"
 import {
@@ -53,11 +52,6 @@ export const returnErrorMessage = (
   }
   const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message
   return typeof message === "string" && message ? message : fallback
-}
-
-const gotNoAnswer = (error: unknown) => {
-  if (!isAxiosError(error)) return false
-  return !error.response || error.response.status >= 502
 }
 
 /**

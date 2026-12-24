@@ -15,7 +15,7 @@ vi.mock("@/api/catalog/variants", () => ({ listActiveVariants: vi.fn() }))
 vi.mock("@/api/customer/customers", () => ({ listCustomers: vi.fn() }))
 vi.mock("@/api/inventory/stock", () => ({ listStock: vi.fn() }))
 vi.mock("@/api/platform/branches", () => ({ listBranches: vi.fn() }))
-vi.mock("@/api/sales/promotions", () => ({ evaluateCoupon: vi.fn() }))
+vi.mock("@/api/sales/promotions", () => ({ evaluateCoupon: vi.fn(), listCoupons: vi.fn() }))
 vi.mock("@/api/sales/orders", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/api/sales/orders")>()
   return {
@@ -48,7 +48,7 @@ async function addProduct() {
 }
 
 const typeCoupon = (code: string) =>
-  fireEvent.change(screen.getByPlaceholderText(/SALE10/), { target: { value: code } })
+  fireEvent.change(screen.getByPlaceholderText("Nhập mã giảm giá"), { target: { value: code } })
 
 describe("POS coupon preview", () => {
   beforeEach(() => {
@@ -61,6 +61,7 @@ describe("POS coupon preview", () => {
     ] as never)
     vi.mocked(stockApi.listStock).mockResolvedValue({ data: [{ sku: "AO-M", name: "Ao thun (M)", available: 20 }] } as never)
     vi.mocked(customersApi.listCustomers).mockResolvedValue({ data: [] } as never)
+    vi.mocked(promotionsApi.listCoupons).mockResolvedValue([])
     vi.mocked(ordersApi.getActivePosShift).mockResolvedValue(null)
     vi.mocked(ordersApi.listAvailablePosShifts).mockResolvedValue([])
   })
@@ -94,6 +95,17 @@ describe("POS coupon preview", () => {
     )
     expect(await screen.findByText(/Tết 15%: giảm/)).toBeTruthy()
     expect(screen.getAllByText(/110\.500/).length).toBeGreaterThan(0)
+  })
+
+  it("suggests the coupons of the store that can be used, not sample codes", async () => {
+    vi.mocked(promotionsApi.listCoupons).mockResolvedValue([
+      { id: "c1", code: "TET15", status: "ACTIVE" },
+      { id: "c2", code: "HETHAN", status: "INACTIVE" }
+    ] as never)
+    renderPos()
+    await addProduct()
+    const codes = () => [...document.querySelectorAll("#pos-coupons option")].map((option) => option.getAttribute("value"))
+    await waitFor(() => expect(codes()).toEqual(["TET15"]))
   })
 
   it("evaluates once after typing, not on every key", async () => {
