@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as variantsApi from "@/api/catalog/variants"
 import * as customersApi from "@/api/customer/customers"
 import * as stockApi from "@/api/inventory/stock"
+import * as accountApi from "@/api/platform/account"
 import * as branchesApi from "@/api/platform/branches"
+import * as scheduleApi from "@/api/platform/staff-schedules"
 import * as ordersApi from "@/api/sales/orders"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { PosPage } from "./PosPage"
@@ -13,6 +15,8 @@ vi.mock("@/api/catalog/variants", () => ({ listActiveVariants: vi.fn() }))
 vi.mock("@/api/customer/customers", () => ({ listCustomers: vi.fn() }))
 vi.mock("@/api/inventory/stock", () => ({ listStock: vi.fn() }))
 vi.mock("@/api/platform/branches", () => ({ listBranches: vi.fn() }))
+vi.mock("@/api/platform/account", () => ({ getMyAccount: vi.fn() }))
+vi.mock("@/api/platform/staff-schedules", () => ({ getMyShiftsNow: vi.fn() }))
 vi.mock("@/api/sales/orders", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/api/sales/orders")>()
   return {
@@ -72,6 +76,8 @@ describe("POS checkout", () => {
     ] as never)
     vi.mocked(stockApi.listStock).mockResolvedValue({ data: [{ sku: "AO-M", name: "Ao thun (M)", available: 20 }] } as never)
     vi.mocked(customersApi.listCustomers).mockResolvedValue({ data: [] } as never)
+    vi.mocked(accountApi.getMyAccount).mockResolvedValue({ name: "Phạm Quốc Bảo", email: "bao@shop.vn" })
+    vi.mocked(scheduleApi.getMyShiftsNow).mockResolvedValue([{ id: "s1" }] as never)
     vi.mocked(ordersApi.getActivePosShift).mockResolvedValue(null)
     vi.mocked(ordersApi.listAvailablePosShifts).mockResolvedValue([])
     vi.mocked(ordersApi.posCheckout).mockResolvedValue({
@@ -161,6 +167,31 @@ describe("POS checkout", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Mở ca bán hàng" }))
     expect((await within(dialog).findByRole("alert")).textContent).toContain("đã có ca đang mở")
     expect(screen.queryByText(/Đang mở\)/)).toBeNull()
+  })
+
+  it("warns an unscheduled seller and opens the shift once they confirm who they are", async () => {
+    vi.mocked(scheduleApi.getMyShiftsNow).mockResolvedValue([])
+    vi.mocked(ordersApi.openPosShift).mockResolvedValue(openShift("sh9"))
+    renderPos()
+    fireEvent.click(await screen.findByRole("button", { name: /Chưa có ca: mở ca để bán/ }))
+    const dialog = await screen.findByRole("dialog")
+    expect(await within(dialog).findByText(/không có lịch trực/)).toBeTruthy()
+    expect(within(dialog).getByText(/Phạm Quốc Bảo/)).toBeTruthy()
+    const confirm = within(dialog).getByRole("checkbox", { name: /Tôi xác nhận/ })
+    expect(confirm).toHaveProperty("required", true)
+    fireEvent.change(within(dialog).getByLabelText(/Mã máy thu ngân/), { target: { value: "Q01" } })
+    fireEvent.change(within(dialog).getByLabelText(/Tiền mặt đầu ca/), { target: { value: "0" } })
+    fireEvent.click(confirm)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Mở ca bán hàng" }))
+    await waitFor(() => expect(ordersApi.openPosShift).toHaveBeenCalledTimes(1))
+  })
+
+  it("shows no warning to a scheduled seller", async () => {
+    renderPos()
+    fireEvent.click(await screen.findByRole("button", { name: /Chưa có ca: mở ca để bán/ }))
+    const dialog = await screen.findByRole("dialog")
+    await waitFor(() => expect(scheduleApi.getMyShiftsNow).toHaveBeenCalledWith("b1"))
+    expect(within(dialog).queryByRole("checkbox", { name: /Tôi xác nhận/ })).toBeNull()
   })
 
   it("opens a shift with nothing filled in for the cashier", async () => {
