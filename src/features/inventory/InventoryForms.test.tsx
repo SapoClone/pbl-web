@@ -78,6 +78,22 @@ describe("Phiếu nhập kho theo sản phẩm", () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it("asks for a cost, and takes 0 only when it is typed", async () => {
+    const onSubmit = open()
+    find("quần")
+    fireEvent.click(screen.getByRole("option", { name: /Quần kaki/ }))
+    type("Số lượng QS-S", "2")
+    send()
+    expect(await screen.findByText(/QS-S: chưa nhập giá vốn/)).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    type("Giá vốn QS-S", "0")
+    expect(screen.queryByText(/chưa nhập giá vốn/)).toBeNull()
+    send()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0].items).toEqual([expect.objectContaining({ qty: "2.000", unitCost: 0 })])
+  })
+
   it("says the stock could not be loaded instead of showing 0", async () => {
     vi.mocked(listWarehouseStocks).mockRejectedValue(new Error("down"))
     open()

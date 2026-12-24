@@ -291,9 +291,11 @@ export function InventoryForm({
         )
       }
       seenSkus.add(line.skuId)
+      // An empty cost would be stored as 0 and pull the average cost down, so 0 has to be typed.
+      if (mode === "receipt" && !line.unitCost)
+        return setLocalError(`${line.sku ? `${line.sku}: chưa` : "Chưa"} nhập giá vốn. Hàng không mất tiền mua thì nhập 0.`)
       if (
         mode === "receipt" &&
-        line.unitCost &&
         (!Number.isInteger(Number(line.unitCost)) || Number(line.unitCost) < 0)
       ) {
         return setLocalError("Giá vốn phải là số nguyên không âm (VND).")
@@ -609,8 +611,11 @@ export function InventoryForm({
                       variantsStatus={variantsStatus}
                       warehouseId={warehouseId}
                       value={picked}
-                      onChange={setPicked}
-                      costLabel="Giá vốn (₫)"
+                      onChange={(value) => {
+                        setPicked(value)
+                        setLocalError("")
+                      }}
+                      costLabel="Giá vốn (₫) *"
                     />
                   ) : (
                   <div className="space-y-2.5 overflow-visible rounded-xl border border-slate-200 bg-slate-50/50 p-3">
@@ -705,7 +710,7 @@ export function InventoryForm({
 
                         {mode === "receipt" && (
                           <label className="text-[11px] font-medium text-slate-600">
-                            Giá vốn / ĐV (₫)
+                            Giá vốn / ĐV (₫) *
                             <input
                               className={`${inputClass} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                               type="number"

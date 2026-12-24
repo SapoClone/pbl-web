@@ -695,6 +695,7 @@ describe("Tổng quan tồn kho", () => {
     fireEvent.change(productSearch, { target: { value: "SKU-RECEIPT" } })
     fireEvent.click(within(dialog).getByRole("option", { name: /Sản phẩm nhập kho.*SKU-RECEIPT/ }))
     expect(within(dialog).getByRole("spinbutton", { name: /Giá vốn/ })).toHaveValue(null)
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /Giá vốn/ }), { target: { value: "5000" } })
     fireEvent.change(within(dialog).getByRole("spinbutton", { name: /Số lượng/ }), { target: { value: "2" } })
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Mã phiếu" }), { target: { value: "pnk-001" } })
     fireEvent.submit(dialog.querySelector("form")!)
@@ -704,7 +705,7 @@ describe("Tổng quan tồn kho", () => {
         warehouseId: "A2",
         code: "PNK-001",
         sourceType: "MANUAL",
-        items: [expect.objectContaining({ skuId: receiptVariant.variantId, qty: "2.000" })]
+        items: [expect.objectContaining({ skuId: receiptVariant.variantId, qty: "2.000", unitCost: 5000 })]
       }),
       expect.objectContaining({ headers: expect.objectContaining({ "Idempotency-Key": expect.any(String) }) })
     ))
