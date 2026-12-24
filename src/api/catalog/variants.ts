@@ -28,17 +28,31 @@ type ProductImageSummary = {
   }>
 }
 
-export const listActiveVariants = async () => {
-  const [variantsRes, productsRes] = await Promise.all([
-    gatewayClient.get<VariantPage>("/catalog/api/v1/variants", {
+const getVariantPage = async (page: number) =>
+  (
+    await gatewayClient.get<VariantPage>("/catalog/api/v1/variants", {
       params: {
-        page: 1,
+        page,
         limit: 100,
         status: "active",
         sort: "name",
         order: "ASC"
       }
-    }),
+    })
+  ).data
+
+// the API returns at most 100 rows a page: stopping there would silently hide variants
+const getAllVariants = async () => {
+  const first = await getVariantPage(1)
+  const rows = first?.data ?? []
+  for (let page = 2; page <= (first?.pagination?.totalPages ?? 1); page++)
+    rows.push(...(await getVariantPage(page)).data)
+  return rows
+}
+
+export const listActiveVariants = async () => {
+  const [rows, productsRes] = await Promise.all([
+    getAllVariants(),
     gatewayClient
       .get<ProductImageSummary>("/catalog/api/v1/products", {
         params: { limit: 100 }
@@ -46,7 +60,6 @@ export const listActiveVariants = async () => {
       .catch(() => null)
   ])
 
-  const rows = variantsRes.data?.data ?? []
   if (rows.length > 0 && productsRes?.data?.items) {
     const imgByProduct = new Map<string, string>()
     for (const p of productsRes.data.items) {

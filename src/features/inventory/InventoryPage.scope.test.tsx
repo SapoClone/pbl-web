@@ -672,6 +672,7 @@ describe("Tổng quan tồn kho", () => {
         return { data: branchId ? receiptWarehouses.filter((item) => item.branchId === branchId) : receiptWarehouses }
       }
       if (url.endsWith("/stock-receipts")) return { data: [] }
+      if (url.endsWith("/stocks")) return { data: { data: [], pagination: { currentPage: 1, totalPages: 1, totalRecords: 0 } } }
       if (url.endsWith("/suppliers")) return { data: [] }
       if (url.endsWith("/purchase-orders")) return { data: [] }
       throw new Error(`Unexpected receipt request: ${url}`)
@@ -690,11 +691,9 @@ describe("Tổng quan tồn kho", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tạo phiếu nhập" }))
     const dialog = screen.getByRole("dialog")
     expect(within(dialog).queryByRole("combobox", { name: "Kho *" })).toBeNull()
-    const productCombobox = within(dialog).getByRole("combobox", { name: "Sản phẩm #1" })
-    fireEvent.change(productCombobox, { target: { value: "SKU-RECEIPT" } })
+    const productSearch = within(dialog).getByRole("combobox", { name: "Tìm sản phẩm" })
+    fireEvent.change(productSearch, { target: { value: "SKU-RECEIPT" } })
     fireEvent.click(within(dialog).getByRole("option", { name: /Sản phẩm nhập kho.*SKU-RECEIPT/ }))
-    expect(productCombobox).toHaveAttribute("readonly")
-    expect(productCombobox).toHaveValue("Sản phẩm nhập kho (SKU-RECEIPT)")
     expect(within(dialog).getByRole("spinbutton", { name: /Giá vốn/ })).toHaveValue(null)
     fireEvent.change(within(dialog).getByRole("spinbutton", { name: /Số lượng/ }), { target: { value: "2" } })
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Mã phiếu" }), { target: { value: "pnk-001" } })

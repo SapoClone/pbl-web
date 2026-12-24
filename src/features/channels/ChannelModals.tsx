@@ -25,10 +25,13 @@ import {
   type TriggerConnectionSyncInput
 } from "@/api/integration"
 import { getChannelProvider } from "./providers"
+import { emptyWarehouseNotice, warehousesOfBranch } from "./warehouseOptions"
 
 export function LazadaConnectionModal({
   branches,
   warehouses,
+  warehousesLoading,
+  warehousesError,
   defaultProvider = "LAZADA",
   pending,
   error,
@@ -37,6 +40,8 @@ export function LazadaConnectionModal({
 }: {
   branches: Branch[]
   warehouses: InventoryWarehouse[]
+  warehousesLoading?: boolean
+  warehousesError?: boolean
   defaultProvider?: MarketplaceProvider
   pending: boolean
   error?: string
@@ -49,9 +54,10 @@ export function LazadaConnectionModal({
   const [provider, setProvider] = useState<MarketplaceProvider>(defaultProvider)
   const [authMode, setAuthMode] = useState<"oauth" | "sandbox_token">("oauth")
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "")
-  const [warehouseId, setWarehouseId] = useState(
-    warehouses.find((w) => w.isDefault)?.id ?? warehouses[0]?.id ?? ""
-  )
+  const [warehouseId, setWarehouseId] = useState(() => {
+    const scoped = warehousesOfBranch(warehouses, branchId)
+    return (scoped.find((w) => w.isDefault) ?? scoped[0])?.id ?? ""
+  })
   const [shopName, setShopName] = useState("")
   const [externalShopId, setExternalShopId] = useState("")
   const [safetyStockBuffer, setSafetyStockBuffer] = useState("2")
@@ -61,6 +67,14 @@ export function LazadaConnectionModal({
   const [accessToken, setAccessToken] = useState("")
   const [refreshToken, setRefreshToken] = useState("")
   const [localError, setLocalError] = useState("")
+
+  const branchWarehouses = warehousesOfBranch(warehouses, branchId)
+  const warehouseNotice = emptyWarehouseNotice(
+    branchWarehouses,
+    branchId,
+    warehousesLoading,
+    warehousesError
+  )
 
   const sampleAvailable = 50
   const bufferNum = Math.max(0, Number(safetyStockBuffer) || 0)
@@ -75,6 +89,10 @@ export function LazadaConnectionModal({
     setLocalError("")
     if (!branchId) {
       setLocalError("Vui lòng chọn chi nhánh ghi nhận đơn hàng và trừ tồn kho.")
+      return
+    }
+    if (!warehouseId) {
+      setLocalError("Vui lòng chọn kho xuất hàng và đồng bộ tồn kho.")
       return
     }
     if (
@@ -97,7 +115,7 @@ export function LazadaConnectionModal({
       {
         provider,
         branchId,
-        ...(warehouseId ? { warehouseId } : {}),
+        warehouseId,
         ...(externalShopId.trim()
           ? { externalShopId: externalShopId.trim() }
           : {}),
@@ -228,7 +246,10 @@ export function LazadaConnectionModal({
               Chi nhánh ghi nhận doanh thu & đơn hàng *
               <select
                 value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
+                onChange={(e) => {
+                  setBranchId(e.target.value)
+                  setWarehouseId("")
+                }}
                 required
                 className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#163d36] outline-none focus:border-[#16866f]"
               >
@@ -242,19 +263,27 @@ export function LazadaConnectionModal({
             </label>
 
             <label className="block text-xs font-medium text-slate-700">
-              Kho xuất hàng & đồng bộ tồn kho
+              Kho xuất hàng & đồng bộ tồn kho *
               <select
                 value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
+                onChange={(e) => {
+                  setWarehouseId(e.target.value)
+                  setLocalError("")
+                }}
                 className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#163d36] outline-none focus:border-[#16866f]"
               >
-                <option value="">Tổng hợp tất cả kho thuộc chi nhánh</option>
-                {warehouses.map((w) => (
+                <option value="">Chọn kho</option>
+                {branchWarehouses.map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.name} ({w.code})
                   </option>
                 ))}
               </select>
+              {warehouseNotice && (
+                <span className="mt-1 block font-normal text-amber-700">
+                  {warehouseNotice}
+                </span>
+              )}
             </label>
           </div>
 

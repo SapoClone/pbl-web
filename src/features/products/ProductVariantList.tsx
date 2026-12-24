@@ -3,6 +3,8 @@ import { useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import type { CatalogProductAttribute, CatalogVariant } from "@/api/catalog/products"
 import type { Product } from "@/shared/dashboard/dashboard.types"
+import { NO_STOCK, type VariantStock } from "./productStock"
+import { StockBadge } from "./StockBadge"
 
 const displayVariantName = (variant: CatalogVariant) => {
   const attributeSummary = variant.attributes.map((attribute) => attribute.value).join(" / ")
@@ -48,6 +50,7 @@ const toDraft = (variant: CatalogVariant): VariantDraft => ({
 export function ProductVariantList({
   product,
   variants,
+  variantStock,
   attributes,
   onClose,
   onAddVariant,
@@ -57,6 +60,8 @@ export function ProductVariantList({
 }: {
   product: Product
   variants: CatalogVariant[] | null
+  /** null: the stock is unknown */
+  variantStock: Map<string, VariantStock> | null
   attributes: CatalogProductAttribute[]
   onClose: () => void
   onAddVariant: () => void
@@ -114,10 +119,10 @@ export function ProductVariantList({
   }
   const content = (
       <section className={embedded ? "mt-2 w-full rounded-xl border border-slate-200 bg-white" : "my-4 w-full max-w-3xl rounded-xl bg-white shadow-2xl"}>
-        <header className="flex items-start justify-between border-b border-slate-100 px-6 py-5">
+        <header className="flex items-start justify-between border-b border-slate-100 px-4 py-3">
           <div>
-            <h2 id="product-variants-title" className="text-lg font-semibold text-[#163d36]">Biến thể của {product.name}</h2>
-            <p className="mt-1 text-xs text-slate-400">{variants === null ? "Đang tải..." : `${variants.length} biến thể`}</p>
+            <h2 id="product-variants-title" className="text-sm font-semibold text-[#163d36]">Biến thể của {product.name}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{variants === null ? "Đang tải..." : `${variants.length} biến thể`}</p>
           </div>
           <div className="flex items-center gap-2">
             <Button type="button" size="sm" onClick={onAddVariant} className="gap-1.5 bg-[#16866f] text-white hover:bg-[#0f705d]"><Plus size={15} />Thêm biến thể</Button>
@@ -125,45 +130,43 @@ export function ProductVariantList({
           </div>
         </header>
         {actionError && editingId === null && <p className="mx-6 mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-600" role="alert">{actionError}</p>}
-        <div className={embedded ? "p-4" : "max-h-[60vh] overflow-y-auto p-6"}>
+        <div className={embedded ? "p-3" : "max-h-[60vh] overflow-y-auto p-6"}>
           {variants === null ? <p className="py-8 text-center text-sm text-slate-500">Đang tải danh sách biến thể...</p> : variants.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Sản phẩm chưa có biến thể.</p> : (
             <div className="divide-y divide-slate-200 rounded-lg border border-slate-200">
               {variants.map((variant) => (
-                <div key={variant.id} className="p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                <div key={variant.id} data-testid={`variant-${variant.skuCode}`} className="px-4 py-2.5">
+                  <div className="grid grid-cols-[minmax(0,1fr)_130px_90px_120px_72px] items-center gap-3 text-sm">
                     <div className="flex min-w-0 items-center gap-3">
                       {(variant.imageUrl || product.imageUrls?.[0]) && (
                         <img
                           src={variant.imageUrl || product.imageUrls?.[0]}
                           alt={displayVariantName(variant)}
-                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover"
+                          className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 object-cover"
                         />
                       )}
                       <div className="min-w-0">
-                        <p className="font-medium text-[#163d36]">{displayVariantName(variant)}</p>
-                        <p className="mt-1 text-xs text-slate-500">SKU: {variant.skuCode} · {variant.basePrice.toLocaleString("vi-VN")} ₫</p>
+                        <p className="flex flex-wrap items-center gap-1.5 font-medium text-[#163d36]">
+                          {variant.attributes.length > 0
+                            ? variant.attributes.map((attribute) => `${attribute.attributeName}: ${attribute.value}`).join(" · ")
+                            : displayVariantName(variant)}
+                          {variant.isDefault && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">Mặc định</span>}
+                          {variant.status !== "ACTIVE" && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{statusLabel(variant.status)}</span>}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          SKU: {variant.skuCode}
+                          {variant.barcode && ` · Mã vạch: ${variant.barcode}`}
+                          {variant.weight && ` · ${displayWeight(variant.weight)} kg`}
+                        </p>
                       </div>
                     </div>
-                    <div className="flex shrink-0 flex-col items-end gap-2">
-                      <div className="flex flex-wrap justify-end gap-2 text-xs">
-                        {variant.isDefault && <span className="rounded-full bg-[#fff4df] px-2.5 py-1 font-medium text-[#a66a0b]">Mặc định</span>}
-                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-500">{statusLabel(variant.status)}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 flex-wrap gap-2">
-                      {variant.attributes.length === 0 ? <span className="text-xs text-slate-400">Chưa gắn thuộc tính</span> : variant.attributes.map((attribute) => <span key={attribute.attributeId} className="rounded-full bg-[#e6f5ee] px-2.5 py-1 text-xs text-[#147853]">{attribute.attributeName}: {attribute.value}</span>)}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
+                    <span className="text-right tabular-nums text-slate-700">{variant.basePrice.toLocaleString("vi-VN")} ₫</span>
+                    <span className="text-right font-semibold tabular-nums text-[#163d36]">{variantStock ? (variantStock.get(variant.id) ?? NO_STOCK).available.toLocaleString("vi-VN") : "—"}</span>
+                    <span>{variantStock && <StockBadge stock={variantStock.get(variant.id) ?? NO_STOCK} />}</span>
+                    <div className="flex items-center justify-end gap-1">
                       <Button type="button" variant="ghost" size="icon" title="Sửa biến thể" aria-label={`Sửa biến thể ${variant.skuCode}`} disabled={saving} onClick={() => openEditor(variant)} className="h-8 w-8 text-slate-500 hover:bg-[#e6f5ee] hover:text-[#16866f]"><Pencil size={15} /></Button>
-                      <Button type="button" variant="ghost" size="icon" title="Xóa biến thể" aria-label={`Xóa biến thể ${variant.skuCode}`} disabled={saving} onClick={() => void removeVariant(variant)} className="h-8 w-8 text-red-500 hover:bg-red-50 hover:text-red-700"><Trash2 size={15} /></Button>
+                      <Button type="button" variant="ghost" size="icon" title="Xóa biến thể" aria-label={`Xóa biến thể ${variant.skuCode}`} disabled={saving} onClick={() => void removeVariant(variant)} className="h-8 w-8 text-slate-400 hover:bg-red-50 hover:text-red-700"><Trash2 size={15} /></Button>
                     </div>
                   </div>
-                  <dl className="mt-3 grid gap-x-5 gap-y-2 border-t border-slate-200 pt-3 text-xs sm:grid-cols-2">
-                    <div><dt className="text-slate-400">Mã vạch</dt><dd className="mt-0.5 text-slate-600">{variant.barcode ?? "—"}</dd></div>
-                    <div><dt className="text-slate-400">Khối lượng (kg)</dt><dd className="mt-0.5 text-slate-600">{displayWeight(variant.weight)}</dd></div>
-                  </dl>
                   {editingId === variant.id && draft && <form onSubmit={(event) => void saveVariant(event, variant)} className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-[#163d36]/35 p-4 pt-[6vh] backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`Sửa biến thể ${variant.skuCode}`}>
                     <div className="grid w-full max-w-2xl gap-3 rounded-2xl border border-slate-200 bg-[#f6fbf9] p-5 shadow-2xl md:grid-cols-2">
                     <div className="flex items-start justify-between border-b border-slate-200 pb-4 md:col-span-2">

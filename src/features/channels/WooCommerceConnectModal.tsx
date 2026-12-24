@@ -11,6 +11,7 @@ import {
   type ChannelConnection,
   type WooCommerceFieldErrors
 } from "@/api/integration"
+import { emptyWarehouseNotice, warehousesOfBranch } from "./warehouseOptions"
 
 const inputClass =
   "mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#16866f]"
@@ -108,6 +109,8 @@ const siteUrlOf = (conn: ChannelConnection) =>
 export function WooCommerceConnectModal({
   branches,
   warehouses,
+  warehousesLoading,
+  warehousesError,
   isDemo,
   connection,
   onClose,
@@ -115,6 +118,8 @@ export function WooCommerceConnectModal({
 }: {
   branches: Branch[]
   warehouses: InventoryWarehouse[]
+  warehousesLoading?: boolean
+  warehousesError?: boolean
   isDemo?: boolean
   /** Set to change the key of (or reconnect) this store: site URL is fixed, only the key and secret are typed */
   connection?: ChannelConnection | null
@@ -129,7 +134,13 @@ export function WooCommerceConnectModal({
   const [branchId, setBranchId] = useState(
     connection?.branchId ?? branches[0]?.id ?? ""
   )
-  const [warehouseId, setWarehouseId] = useState(connection?.warehouseId ?? "")
+  const defaultWarehouseId = (branch: string) => {
+    const scoped = warehousesOfBranch(warehouses, branch)
+    return (scoped.find((w) => w.isDefault) ?? scoped[0])?.id ?? ""
+  }
+  const [warehouseId, setWarehouseId] = useState(
+    () => connection?.warehouseId ?? defaultWarehouseId(branchId)
+  )
   const reconnecting = connection?.status === "DISCONNECTED"
   const title = !connection
     ? "Kết nối cửa hàng WooCommerce"
@@ -148,9 +159,17 @@ export function WooCommerceConnectModal({
   // The secret lives only in the DOM input; it is read on submit and cleared.
   const secretRef = useRef<HTMLInputElement>(null)
 
-  const branchWarehouses = warehouses.filter(
-    (w) => !w.branchId || w.branchId === branchId
+  const branchWarehouses = warehousesOfBranch(warehouses, branchId)
+  const warehouseNotice = emptyWarehouseNotice(
+    branchWarehouses,
+    branchId,
+    warehousesLoading,
+    warehousesError
   )
+  // a saved warehouse that is not offered (moved, deactivated) counts as not chosen
+  const chosenWarehouseId = branchWarehouses.some((w) => w.id === warehouseId)
+    ? warehouseId
+    : ""
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -161,7 +180,7 @@ export function WooCommerceConnectModal({
       consumerSecret: secretRef.current?.value ?? "",
       shopName,
       branchId,
-      warehouseId
+      warehouseId: chosenWarehouseId
     }
     const errors = validateWooCommerceForm(values)
     setFieldErrors(errors)
@@ -296,7 +315,7 @@ export function WooCommerceConnectModal({
                 value={branchId}
                 onChange={(e) => {
                   setBranchId(e.target.value)
-                  setWarehouseId("")
+                  setWarehouseId(defaultWarehouseId(e.target.value))
                 }}
                 className={inputClass}
               >
@@ -314,19 +333,32 @@ export function WooCommerceConnectModal({
               )}
             </label>
             <label className="block text-xs font-semibold text-slate-700">
-              Kho xuất hàng (tùy chọn)
+              Kho xuất hàng
               <select
-                value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
+                value={chosenWarehouseId}
+                onChange={(e) => {
+                  setWarehouseId(e.target.value)
+                  setFieldErrors((prev) => ({ ...prev, warehouseId: undefined }))
+                }}
                 className={inputClass}
               >
-                <option value="">Mặc định theo chi nhánh</option>
+                <option value="">-- Chọn kho --</option>
                 {branchWarehouses.map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.name}
                   </option>
                 ))}
               </select>
+              {warehouseNotice && (
+                <span className="mt-1 block font-normal text-amber-700">
+                  {warehouseNotice}
+                </span>
+              )}
+              {fieldErrors.warehouseId && (
+                <span className="mt-1 block font-normal text-red-600">
+                  {fieldErrors.warehouseId}
+                </span>
+              )}
             </label>
           </div>
           <label className="block text-xs font-semibold text-slate-700">

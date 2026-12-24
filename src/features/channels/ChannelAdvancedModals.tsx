@@ -25,6 +25,7 @@ import type {
   SyncConflict,
   UpdateChannelConnectionInput
 } from "@/api/integration"
+import { emptyWarehouseNotice, warehousesOfBranch } from "./warehouseOptions"
 
 const formatVnd = (n: number | null | undefined) =>
   n === null || n === undefined
@@ -221,12 +222,16 @@ export function buildDemoAutoMatchPreview(
 export function ConnectionSyncConfigModal({
   connection,
   warehouses,
+  warehousesLoading,
+  warehousesError,
   pending,
   onClose,
   onSave
 }: {
   connection: ChannelConnection
   warehouses: InventoryWarehouse[]
+  warehousesLoading?: boolean
+  warehousesError?: boolean
   pending: boolean
   onClose: () => void
   onSave: (
@@ -247,10 +252,16 @@ export function ConnectionSyncConfigModal({
   )
   const [sampleAvailableStock, setSampleAvailableStock] = useState("50")
 
-  const branchWarehouses = useMemo(() => {
-    const scoped = warehouses.filter((w) => w.branchId === connection.branchId)
-    return scoped.length > 0 ? scoped : warehouses
-  }, [warehouses, connection.branchId])
+  const branchWarehouses = warehousesOfBranch(warehouses, connection.branchId)
+  const warehouseNotice = emptyWarehouseNotice(
+    branchWarehouses,
+    connection.branchId,
+    warehousesLoading,
+    warehousesError
+  )
+  const chosenWarehouseId = branchWarehouses.some((w) => w.id === warehouseId)
+    ? warehouseId
+    : ""
 
   const formulaPreview = useMemo(() => {
     const avail = Math.max(0, Math.floor(Number(sampleAvailableStock) || 0))
@@ -265,7 +276,7 @@ export function ConnectionSyncConfigModal({
     e.preventDefault()
     await onSave(connection.id, {
       shopName: shopName.trim() || connection.shopName,
-      warehouseId: warehouseId || null,
+      warehouseId: chosenWarehouseId,
       safetyStockBuffer: Math.max(0, Math.floor(Number(safetyBuffer) || 0)),
       stockAllocationPercent: Math.min(
         100,
@@ -340,17 +351,23 @@ export function ConnectionSyncConfigModal({
                 Kho nguồn cung cấp tồn cho sàn
               </span>
               <select
-                value={warehouseId}
+                value={chosenWarehouseId}
                 onChange={(e) => setWarehouseId(e.target.value)}
+                required
                 className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-[#16866f]"
               >
-                <option value="">Tổng hợp tất cả kho thuộc chi nhánh</option>
+                <option value="">Chọn kho</option>
                 {branchWarehouses.map((wh) => (
                   <option key={wh.id} value={wh.id}>
                     {wh.name} ({wh.code})
                   </option>
                 ))}
               </select>
+              {warehouseNotice && (
+                <span className="mt-1 block font-normal text-amber-700">
+                  {warehouseNotice}
+                </span>
+              )}
             </label>
 
             <label className="block text-xs font-medium text-slate-600">

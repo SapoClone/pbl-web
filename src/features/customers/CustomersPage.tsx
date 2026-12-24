@@ -33,8 +33,10 @@ import {
   deleteCustomer,
   listCustomers,
   updateCustomer,
-  type ApiCustomer
+  type ApiCustomer,
+  type CustomerListResponse
 } from "@/api/customer/customers"
+import { getApiErrorMessage } from "@/api/axios"
 import {
   assignCustomerGroup,
   getLoyaltySettings,
@@ -197,9 +199,10 @@ export function CustomersPage({
     }
   }
 
-  const cachedApiCustomers = queryClient.getQueryData<ApiCustomer[]>([
+  // the cache holds what listCustomers returns, not a bare array
+  const cachedApiCustomers = queryClient.getQueryData<CustomerListResponse>([
     "customers-list"
-  ])
+  ])?.items
 
   const [customers, setCustomers] = useState<CrmCustomerRecord[]>(() =>
     isDemo
@@ -427,6 +430,24 @@ export function CustomersPage({
     setShowForm(true)
   }
 
+  // so the next visit loads the saved change instead of the old cached list
+  const forgetCachedList = () =>
+    queryClient.removeQueries({ queryKey: ["customers-list"] })
+
+  const assignGroup = async (customerId: string, groupId: string | null) => {
+    try {
+      await assignCustomerGroup(customerId, groupId)
+      return true
+    } catch (err) {
+      toast({
+        title: "Chưa đổi được nhóm khách hàng",
+        description: getApiErrorMessage(err, "Vui lòng thử lại"),
+        variant: "error"
+      })
+      return false
+    }
+  }
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError("")
@@ -449,15 +470,18 @@ export function CustomersPage({
             source: draft.source || "POS",
             note: draft.note.trim() || null
           })
-          if (nextGroupId !== editing.customerGroupId) {
-            await assignCustomerGroup(editing.id, nextGroupId).catch(() => null)
-          }
+          forgetCachedList()
+          const savedGroupId =
+            nextGroupId === editing.customerGroupId ||
+            (await assignGroup(editing.id, nextGroupId))
+              ? nextGroupId
+              : editing.customerGroupId
           setCustomers((current) =>
             current.map((customer) =>
               customer.id === editing.id
                 ? {
                     ...mapApiCustomer(updated, cleanAddress),
-                    customerGroupId: nextGroupId,
+                    customerGroupId: savedGroupId,
                     pointsBalance: editing.pointsBalance,
                     currentDebt: editing.currentDebt,
                     debtLimit: nextDebtLimit
@@ -472,8 +496,9 @@ export function CustomersPage({
           })
           setShowForm(false)
           return
-        } catch {
-          // Fallback to local state update
+        } catch (err) {
+          setError(getApiErrorMessage(err, "Không thể lưu khách hàng"))
+          return
         }
       }
       setCustomers((current) =>
@@ -517,13 +542,15 @@ export function CustomersPage({
               ? { initialAddress: { addressLine: cleanAddress } }
               : {})
           })
-          if (nextGroupId) {
-            await assignCustomerGroup(created.id, nextGroupId).catch(() => null)
-          }
+          forgetCachedList()
+          const savedGroupId =
+            nextGroupId && (await assignGroup(created.id, nextGroupId))
+              ? nextGroupId
+              : null
           setCustomers((current) => [
             {
               ...mapApiCustomer(created, cleanAddress),
-              customerGroupId: nextGroupId,
+              customerGroupId: savedGroupId,
               debtLimit: nextDebtLimit
             },
             ...current
@@ -535,8 +562,9 @@ export function CustomersPage({
           })
           setShowForm(false)
           return
-        } catch {
-          // Fallback to local state creation
+        } catch (err) {
+          setError(getApiErrorMessage(err, "Không thể tạo khách hàng"))
+          return
         }
       }
       const nextIndex = customers.length + 1
@@ -575,8 +603,14 @@ export function CustomersPage({
       if (!isDemo) {
         try {
           await deleteCustomer(customer.id)
-        } catch {
-          // Ignore delete API error in fallback
+          forgetCachedList()
+        } catch (err) {
+          toast({
+            title: `Không xóa được ${customer.name}`,
+            description: getApiErrorMessage(err, "Vui lòng thử lại"),
+            variant: "error"
+          })
+          return
         }
       }
       setCustomers((current) =>
