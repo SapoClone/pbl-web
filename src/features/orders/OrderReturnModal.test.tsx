@@ -204,6 +204,35 @@ describe("OrderReturnModal", () => {
     expect(await screen.findByText("Đơn đã được trả đủ.")).toBeTruthy()
   })
 
+  const noAnswer = () => new AxiosError("504", "504", undefined, undefined, { status: 504, data: "" } as AxiosResponse)
+
+  it("follows a return the server is still finishing when the answer never came", async () => {
+    vi.mocked(ordersApi.createOrderReturn).mockRejectedValue(noAnswer())
+    vi.mocked(returnsApi.listOrderReturnDetails)
+      .mockResolvedValueOnce([returned({ id: "r0", code: "TH-0000", items: [] })])
+      .mockResolvedValueOnce([
+        returned({ status: "APPROVED", inventoryReceiptId: null, refundRequests: [] }),
+        returned({ id: "r0", code: "TH-0000", items: [] })
+      ])
+      .mockResolvedValue([returned(), returned({ id: "r0", code: "TH-0000", items: [] })])
+    const onSuccess = await renderModal()
+    fireEvent.change(quantity(), { target: { value: "1" } })
+    fireEvent.click(submit())
+    expect(await screen.findByText(/TH-0001/, undefined, { timeout: 5000 })).toBeTruthy()
+    expect(onSuccess).toHaveBeenCalledTimes(1)
+    expect(ordersApi.createOrderReturn).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/Vui lòng thử lại/)).toBeNull()
+  }, 10_000)
+
+  it("reports the failure when no return was made", async () => {
+    vi.mocked(ordersApi.createOrderReturn).mockRejectedValue(noAnswer())
+    const onSuccess = await renderModal()
+    fireEvent.change(quantity(), { target: { value: "1" } })
+    fireEvent.click(submit())
+    expect(await screen.findByText(/Vui lòng thử lại/)).toBeTruthy()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
   it("does not let an order that failed to load be returned", async () => {
     vi.mocked(ordersApi.getOrder).mockRejectedValue(new Error("offline"))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

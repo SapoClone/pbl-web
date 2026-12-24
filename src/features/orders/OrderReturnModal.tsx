@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { isAxiosError } from "axios"
 import { CheckCircle2, Clock3, Minus, Package, Plus, RotateCcw, X } from "lucide-react"
 import { apiErrorCode } from "@/api/error-code"
 import { listStockLevels } from "@/api/inventory/stock"
@@ -52,6 +53,26 @@ export const returnErrorMessage = (
   }
   const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message
   return typeof message === "string" && message ? message : fallback
+}
+
+const gotNoAnswer = (error: unknown) => {
+  if (!isAxiosError(error)) return false
+  return !error.response || error.response.status >= 502
+}
+
+/**
+ * The gateway stops waiting after 15 seconds but the server finishes the return. Finds the return that is not in
+ * `known` and follows it until it is settled (at most 30 seconds); undefined when none was made.
+ */
+const followReturn = async (orderId: string, known: OrderReturnApi[], refundExpected: boolean) => {
+  let found: OrderReturnApi | undefined
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000))
+    found = (await listOrderReturnDetails(orderId)).find((ret) => !known.some((old) => old.id === ret.id))
+    if (!found || found.status === "REQUESTED") break
+    if (refundExpected ? found.refundRequests.length > 0 : found.status === "COMPLETED") break
+  }
+  return found
 }
 
 export function OrderReturnModal({
@@ -136,12 +157,19 @@ export function OrderReturnModal({
         onClose()
         return
       }
-      const created = (await createOrderReturn(orderUuid, {
-        items: selected.map((line) => ({ orderItemId: line.id, quantity: quantityOf(line.id) })),
-        reason: reason.trim() || undefined,
-        restock,
-        refund: refundTotal > 0 ? { method, amount: refundTotal } : undefined
-      })) as { id: string }
+      let created: { id: string }
+      try {
+        created = (await createOrderReturn(orderUuid, {
+          items: selected.map((line) => ({ orderItemId: line.id, quantity: quantityOf(line.id) })),
+          reason: reason.trim() || undefined,
+          restock,
+          refund: refundTotal > 0 ? { method, amount: refundTotal } : undefined
+        })) as { id: string }
+      } catch (failure) {
+        const made = gotNoAnswer(failure) ? await followReturn(orderUuid, returns, refundTotal > 0) : undefined
+        if (!made) throw failure
+        created = made
+      }
       const [ret, after] = await Promise.all([
         getOrderReturn(created.id),
         readStock().catch((): StockBySku => ({}))
