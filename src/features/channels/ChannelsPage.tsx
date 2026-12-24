@@ -1334,7 +1334,7 @@ export function ChannelsPage() {
       <section className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           label="Gian hàng đang kết nối"
-          value={`${connectedCount} / ${connections.length || 1}`}
+          value={`${connectedCount} / ${connections.length}`}
           sub="Trên tất cả các kênh bán hàng"
           icon={Store}
         />
