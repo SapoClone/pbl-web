@@ -337,7 +337,7 @@ test("F09.4 An invalid coupon is refused; NOEL2026 takes 10% off a 65.000 VND ph
   })
 
   await step(`The unknown code ${INVALID_COUPON} is refused by the server`, async () => {
-    await page.getByPlaceholder("SALE10, VIP50K...").fill(INVALID_COUPON)
+    await page.getByPlaceholder("Nhập mã giảm giá").fill(INVALID_COUPON)
     const [badResponse] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -355,8 +355,8 @@ test("F09.4 An invalid coupon is refused; NOEL2026 takes 10% off a 65.000 VND ph
 
   let orderId = ""
   await step(`Replace it with ${promotions.coupon.code}: the total drops to ${vnd(couponSaleTotal)} before paying`, async () => {
-    await page.getByPlaceholder("SALE10, VIP50K...").fill(promotions.coupon.code)
-    const discountLine = page.getByPlaceholder("SALE10, VIP50K...").locator("..").getByText(/: giảm /)
+    await page.getByPlaceholder("Nhập mã giảm giá").fill(promotions.coupon.code)
+    const discountLine = page.getByPlaceholder("Nhập mã giảm giá").locator("..").getByText(/: giảm /)
     await expect(discountLine).toBeVisible()
     await expect(discountLine).toContainText(
       `${promotions.program.name}: giảm ${vnd(couponSaleDiscount)} ₫`,
@@ -407,7 +407,7 @@ test("F09.4 An invalid coupon is refused; NOEL2026 takes 10% off a 65.000 VND ph
 test("F09.4 (UI) Entering NOEL2026 should show the 10% discount before paying", async ({ page, step }) => {
   await page.goto("/pos")
   await settled(page)
-  const couponField = page.getByPlaceholder("SALE10, VIP50K...")
+  const couponField = page.getByPlaceholder("Nhập mã giảm giá")
   const couponCell = couponField.locator("..")
   const discountLine = couponCell.getByText(/: giảm /)
   const total = page.getByText("Khách phải trả").locator("..")
@@ -587,8 +587,8 @@ test("F09.6 (UI) Counting an exact VND amount should be accepted by the form", a
 
   await step("Make one coupon sale so the expected cash ends in 500", async () => {
     await addProduct(page, couponSale.product.sku, couponSale.qty)
-    await page.getByPlaceholder("SALE10, VIP50K...").fill(promotions.coupon.code)
-    const discountLine = page.getByPlaceholder("SALE10, VIP50K...").locator("..").getByText(/: giảm /)
+    await page.getByPlaceholder("Nhập mã giảm giá").fill(promotions.coupon.code)
+    const discountLine = page.getByPlaceholder("Nhập mã giảm giá").locator("..").getByText(/: giảm /)
     await expect(discountLine).toContainText(
       `${promotions.program.name}: giảm ${vnd(couponSaleDiscount)} ₫`,
     )

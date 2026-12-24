@@ -37,7 +37,7 @@ import {
   type PosCheckoutInput,
   type PosShiftApi
 } from "@/api/sales/orders"
-import { evaluateCoupon } from "@/api/sales/promotions"
+import { evaluateCoupon, listCoupons } from "@/api/sales/promotions"
 import { products as demoCatalogProducts } from "@/shared/dashboard/dashboard.mock"
 import { usePermissions } from "@/lib/permissions"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
@@ -381,6 +381,13 @@ export function PosPage() {
     const timer = setTimeout(() => setSettledCoupon(couponCode), 500)
     return () => clearTimeout(timer)
   }, [couponCode])
+  // suggestions only: a cashier who may not list the coupons still types the code
+  const couponsQuery = useQuery({
+    queryKey: ["pos-coupons"],
+    queryFn: listCoupons,
+    enabled: !isDemo,
+    retry: false
+  })
   const couponEvaluation = useQuery({
     queryKey: ["pos-coupon-evaluate", settledCoupon, subtotal, selectedBranchId],
     queryFn: () =>
@@ -1121,14 +1128,14 @@ export function PosPage() {
                   <Tag size={11} className="text-[#16866f]" /> Mã giảm giá
                 </span>
                 <input
-                  list="pos-coupon-presets"
+                  list="pos-coupons"
                   value={currentTab.couponCode}
                   onChange={(e) =>
                     updateCurrentTab({
                       couponCode: e.target.value.toUpperCase()
                     })
                   }
-                  placeholder="SALE10, VIP50K..."
+                  placeholder="Nhập mã giảm giá"
                   className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 font-mono text-xs uppercase outline-none focus:border-[#16866f]"
                 />
                 {couponRefusal && (
@@ -1142,12 +1149,12 @@ export function PosPage() {
                     {money(serverCouponDiscount)}
                   </p>
                 )}
-                <datalist id="pos-coupon-presets">
-                  {Object.entries(COUPON_PRESETS).map(([code, meta]) => (
-                    <option key={code} value={code}>
-                      {meta.label}
-                    </option>
-                  ))}
+                <datalist id="pos-coupons">
+                  {(couponsQuery.data ?? [])
+                    .filter((coupon) => coupon.status === "ACTIVE")
+                    .map((coupon) => (
+                      <option key={coupon.id} value={coupon.code} />
+                    ))}
                 </datalist>
               </div>
             </div>
