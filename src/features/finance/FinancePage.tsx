@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { RefreshCw, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { storeDay } from "@/lib/storeDay"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import * as finance from "@/api/finance/operations"
 
@@ -130,16 +131,50 @@ async function runAction(action: string, id: string, payload: finance.FinanceRec
   }
 }
 
+const sectionTitles: Record<string, string> = {
+  entries: "Phiếu thu, chi", categories: "Danh mục thu, chi", cashAccounts: "Quỹ tiền", accounts: "Tài khoản kế toán",
+  journals: "Bút toán", receivables: "COD phải thu", batches: "Bảng kê COD", summary: "Tổng hợp",
+  shifts: "Đối soát ca", adjustments: "Điều chỉnh", issues: "Chênh lệch cần xử lý"
+}
+const statusLabels: Record<string, string> = {
+  POSTED: "Đã ghi sổ", DRAFT: "Nháp", APPROVED: "Đã duyệt", REVERSED: "Đã đảo", CANCELLED: "Đã hủy", ACTIVE: "Đang dùng",
+  INACTIVE: "Ngừng dùng", OPEN: "Còn nợ", PARTIALLY_PAID: "Trả một phần", PAID: "Đã trả", SETTLED: "Đã nhận tiền",
+  PENDING: "Đang chờ", COMPLETED: "Hoàn tất", FAILED: "Thất bại", RECONCILED: "Đã đối soát", IMPORTED: "Đã nhập", RESOLVED: "Đã xử lý"
+}
+const AMOUNT_FIELDS = ["amount", "currentBalance", "outstandingAmount", "settledAmount", "totalDebit", "expectedNetAmount", "totalNetPayout"]
+
+const rowAmount = (row: finance.FinanceRecord) => {
+  const field = AMOUNT_FIELDS.find((name) => row[name] != null)
+  if (!field) return ""
+  const sign = field !== "amount" ? "" : row.direction === "EXPENSE" ? "-" : row.direction === "RECEIPT" ? "+" : ""
+  return `${sign}${Number(row[field]).toLocaleString("vi-VN")} ₫`
+}
+const rowNote = (row: finance.FinanceRecord) => {
+  const date = row.effectiveDate ?? row.createdAt
+  return [
+    row.code ? row.name : null,
+    row.direction === "RECEIPT" ? "Phiếu thu" : row.direction === "EXPENSE" ? "Phiếu chi" : null,
+    date ? storeDay(new Date(String(date))).split("-").reverse().join("/") : null
+  ].filter(Boolean).map(String)
+}
+
 function DataSection({ title, value }: { title: string; value: unknown }) {
   const rows = asRecords(value)
   if (value && typeof value === "object" && "error" in value) return <section className="rounded-xl border border-rose-200 bg-rose-50 p-4"><h3 className="font-semibold text-rose-800">{title}</h3><p className="mt-1 text-sm text-rose-700">{String((value as { error: unknown }).error)}</p></section>
   return <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
     <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><h3 className="text-sm font-semibold text-slate-800">{title}</h3><span className="text-xs text-slate-500">{rows.length} mục</span></div>
     {rows.length ? <div className="divide-y divide-slate-100">
-      {rows.slice(0, 12).map((row, index) => <details key={pickId(row) || index} className="group px-4 py-3">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm"><span className="min-w-0 truncate font-medium text-slate-700">{String(row.code ?? row.name ?? row.title ?? row.id ?? `Bản ghi ${index + 1}`)}</span><span className="shrink-0 text-xs text-slate-500">{String(row.status ?? "")}</span></summary>
-        <pre className="mt-3 max-h-64 overflow-auto rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">{pretty(row)}</pre>
-      </details>)}
+      {rows.slice(0, 12).map((row, index) => {
+        const status = String(row.status ?? row.settlementStatus ?? "")
+        const amount = rowAmount(row)
+        return <details key={pickId(row) || index} className="group px-4 py-3">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm">
+            <span className="min-w-0"><span className="block truncate font-medium text-slate-700">{String(row.code ?? row.name ?? row.title ?? row.id ?? `Bản ghi ${index + 1}`)}</span><span className="block truncate text-xs text-slate-500">{rowNote(row).join(" · ")}</span></span>
+            <span className="flex shrink-0 items-center gap-3">{amount && <span className={`font-semibold tabular-nums ${amount.startsWith("-") ? "text-rose-700" : "text-slate-800"}`}>{amount}</span>}{status && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{statusLabels[status] ?? status}</span>}</span>
+          </summary>
+          <pre className="mt-3 max-h-64 overflow-auto rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">{pretty(row)}</pre>
+        </details>
+      })}
     </div> : <div className="p-5 text-sm text-slate-500">Chưa có dữ liệu.</div>}
   </section>
 }
@@ -158,8 +193,10 @@ export function FinancePage() {
   const sections = useMemo(() => {
     const data = query.data
     if (!data || typeof data !== "object") return []
-    return Object.entries(data as Record<string, unknown>)
-  }, [query.data])
+    // a tab of one list answers with its rows and paging, or with an error
+    if (Array.isArray(data) || "data" in data || "error" in data) return [[tabs.find((item) => item.id === tab)!.label, data] as const]
+    return Object.entries(data as Record<string, unknown>).map(([key, value]) => [tab === "cashbook" && key === "accounts" ? "Quỹ tiền" : sectionTitles[key] ?? key, value] as const)
+  }, [query.data, tab])
   const chosenAction = actions[tab].find((item) => item.id === action)
   const execute = async () => {
     setError(""); setResult(""); setBusy(true)
@@ -182,17 +219,17 @@ export function FinancePage() {
     <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.16em] text-[#16866f]">Quản trị tài chính</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Tài chính & đối soát</h1><p className="mt-1 text-sm text-slate-500">Phiếu thu chi, công nợ, hoàn tiền, COD và các phiên đối soát.</p></div><Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}><RefreshCw size={15} className="mr-2" />Làm mới</Button></header>
     <div className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2">{tabs.map((item) => <button key={item.id} type="button" onClick={() => { setTab(item.id); setAction(""); setError(""); setResult("") }} className={`shrink-0 rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.id ? "bg-[#16866f] text-white" : "text-slate-600 hover:bg-slate-100"}`}>{item.label}</button>)}</div>
     {isDemo ? <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Các nghiệp vụ tài chính chỉ khả dụng với tài khoản thật.</div> : <>
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-        <div className="mb-3 flex items-center gap-2"><Wallet size={17} className="text-[#16866f]" /><h2 className="font-semibold text-slate-800">Thao tác {tabs.find((item) => item.id === tab)?.label}</h2></div>
-        <div className="grid gap-3 md:grid-cols-[minmax(200px,1fr)_minmax(180px,0.8fr)]">
-          <label className="text-xs font-semibold text-slate-600">API thao tác<select value={action} onChange={(e) => setAction(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal"><option value="">Chọn nghiệp vụ…</option>{actions[tab].map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+      <details className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <summary className="flex cursor-pointer items-center gap-2"><Wallet size={17} className="text-[#16866f]" /><h2 className="font-semibold text-slate-800">Thao tác nâng cao: {tabs.find((item) => item.id === tab)?.label}</h2></summary>
+        <div className="mt-3 grid gap-3 md:grid-cols-[minmax(200px,1fr)_minmax(180px,0.8fr)]">
+          <label className="text-xs font-semibold text-slate-600">Nghiệp vụ<select value={action} onChange={(e) => setAction(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal"><option value="">Chọn nghiệp vụ…</option>{actions[tab].map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           {chosenAction?.target && <label className="text-xs font-semibold text-slate-600">Mã bản ghi / ID<input value={targetId} onChange={(e) => setTargetId(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal" placeholder="UUID của bản ghi" /></label>}
         </div>
         {chosenAction?.input && <label className="mt-3 block text-xs font-semibold text-slate-600">Dữ liệu gửi lên API (JSON)<textarea value={payloadText} onChange={(e) => setPayloadText(e.target.value)} rows={5} spellCheck={false} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-5 text-slate-700" placeholder="Nhập các trường theo yêu cầu của nghiệp vụ" /></label>}
         {chosenAction && <div className="mt-3 flex items-center gap-3"><Button onClick={execute} disabled={busy || (chosenAction.target && !targetId)}>{busy ? "Đang gửi…" : chosenAction.label}</Button><span className="text-xs text-slate-500">API kiểm tra quyền và dữ liệu trước khi ghi.</span></div>}
         {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
         {result && <pre className="mt-3 max-h-56 overflow-auto rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900">{result}</pre>}
-      </section>
+      </details>
       {tab === "cashbook" && <div className="flex justify-end"><Button variant="outline" onClick={downloadExport}>Xuất sổ quỹ CSV</Button></div>}
       {query.isLoading ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Đang tải dữ liệu…</div> : query.isError ? <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">Không tải được dữ liệu tài chính. Kiểm tra quyền finance.view và kết nối API.</div> : <div className="grid gap-4 lg:grid-cols-2">{sections.map(([key, value]) => <DataSection key={key} title={key} value={value} />)}</div>}
     </>}
