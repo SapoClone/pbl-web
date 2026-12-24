@@ -5,7 +5,7 @@ import * as procurement from "@/api/inventory/procurement"
 import type { Warehouse } from "@/api/inventory/stock"
 import type { Branch } from "@/api/platform/branches"
 import type { CatalogVariant } from "@/api/catalog/variants"
-import { PurchaseForm, SupplierForm } from "./SuppliersPage"
+import { Detail, PurchaseForm, SupplierForm } from "./SuppliersPage"
 
 vi.mock("@/api/inventory/procurement", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/api/inventory/procurement")>()
@@ -17,6 +17,11 @@ vi.mock("@/api/inventory/procurement", async (importOriginal) => {
     updateSupplier: vi.fn()
   }
 })
+
+vi.mock("@/api/inventory/stock", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/api/inventory/stock")>(),
+  listWarehouseStocks: vi.fn().mockResolvedValue({ data: [], pagination: { currentPage: 1, totalPages: 1, totalRecords: 0 } })
+}))
 
 const branches: Branch[] = [
   {
@@ -133,7 +138,11 @@ afterEach(() => {
 })
 
 describe("PurchaseForm branch selection", () => {
-  it("searches products by name or SKU and locks a selected product until cleared", async () => {
+  it("orders each filled variant of a product and leaves the empty ones out", async () => {
+    vi.mocked(procurement.createPurchaseOrder).mockResolvedValue({} as never)
+    const shirt = (variantId: string, label: string, skuCode: string): CatalogVariant =>
+      ({ variantId, productId: "shirt", name: "Áo thun", label, skuCode, barcode: null, price: 10, status: "active" })
+    const saved = vi.fn().mockResolvedValue(undefined)
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={qc}>
@@ -141,42 +150,36 @@ describe("PurchaseForm branch selection", () => {
           suppliers={[listRow]}
           branches={branches}
           warehouses={warehouses}
-          variants={variants}
+          variants={[shirt("v1", "Đen / M", "AT-DEN-M"), shirt("v2", "Đen / L", "AT-DEN-L"), ...variants]}
           close={vi.fn()}
-          saved={vi.fn().mockResolvedValue(undefined)}
+          saved={saved}
         />
       </QueryClientProvider>
     )
+    const supplierInput = screen.getByRole("combobox", { name: "Nhà cung cấp *" })
+    fireEvent.change(supplierInput, { target: { value: "NCC01" } })
+    fireEvent.click(screen.getByRole("option", { name: /NCC01/ }))
 
-    const productInput = screen.getByRole("combobox", {
-      name: "Sản phẩm #1 *"
-    })
-    expect(screen.getByRole("spinbutton", { name: "Số lượng *" })).toHaveValue(
-      null
-    )
-    expect(
-      screen.getByRole("spinbutton", { name: "Đơn giá nhập (₫) *" })
-    ).toHaveValue(null)
-    fireEvent.focus(productInput)
-    fireEvent.change(productInput, { target: { value: "ROBUSTA-01" } })
+    const search = screen.getByRole("combobox", { name: "Tìm sản phẩm" })
+    fireEvent.focus(search)
+    fireEvent.change(search, { target: { value: "áo thun" } })
+    fireEvent.click(screen.getByRole("option", { name: /Áo thun.*2 phân loại/ }))
+    expect(screen.getByRole("row", { name: /Đen \/ M.*AT-DEN-M/ })).toBeTruthy()
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Số lượng AT-DEN-L" }), { target: { value: "5" } })
+    const submit = () => fireEvent.submit(screen.getByRole("button", { name: "Tạo đơn mua" }).closest("form")!)
+    submit()
+    expect(await screen.findByText(/đơn giá nhập.*AT-DEN-L/i)).toBeTruthy()
 
-    const results = screen.getByRole("listbox", {
-      name: "Kết quả sản phẩm #1"
-    })
-    expect(results).toHaveTextContent("Robusta Buôn Ma Thuột")
-    expect(results).not.toHaveTextContent("Arabica Cầu Đất")
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Đơn giá AT-DEN-L" }), { target: { value: "90000" } })
+    expect(screen.queryByText(/đơn giá nhập.*AT-DEN-L/i)).toBeNull()
+    submit()
 
-    fireEvent.click(screen.getByRole("option", { name: /ROBUSTA-01/ }))
-
-    expect(productInput).toHaveValue("Robusta Buôn Ma Thuột (ROBUSTA-01)")
-    expect(productInput).toHaveAttribute("readonly")
-    expect(
-      screen.getByRole("spinbutton", { name: "Đơn giá nhập (₫) *" })
-    ).toHaveValue(null)
-
-    fireEvent.click(screen.getByRole("button", { name: "Xóa sản phẩm #1" }))
-    expect(productInput).toHaveValue("")
-    expect(productInput).not.toHaveAttribute("readonly")
+    await waitFor(() => expect(saved).toHaveBeenCalled())
+    expect(procurement.createPurchaseOrder).toHaveBeenCalledWith(expect.objectContaining({
+      supplierId: "s1",
+      warehouseId: "wh1",
+      items: [{ skuId: "v2", orderedQty: "5.000", unitCost: 90000 }]
+    }))
   })
 
   it("searches suppliers by name or code and selects the matching supplier", async () => {
@@ -389,5 +392,18 @@ describe("SupplierForm create", () => {
 
     expect(await screen.findByText("Email nhà cung cấp chưa đúng định dạng.")).toBeTruthy()
     expect(procurement.createSupplier).not.toHaveBeenCalled()
+  })
+})
+
+describe("PurchaseOrder detail", () => {
+  it("names each line with product, variant and SKU", () => {
+    render(
+      <Detail
+        po={{ id: "po1", code: "PO-1", supplierId: "s1", warehouseId: "wh1", status: "APPROVED", totalAmount: 0, createdAt: "2026-11-01T00:00:00.000Z", expectedDate: null, note: null, items: [{ id: "l1", skuId: "sku2", orderedQty: "1", receivedQty: "0", remainingQty: "1", unitCost: 1 }] } as never}
+        variants={variants}
+        close={vi.fn()}
+      />
+    )
+    expect(screen.getByRole("cell", { name: "Arabica Cầu Đất - 250g (ARABICA-02)" })).toBeTruthy()
   })
 })
