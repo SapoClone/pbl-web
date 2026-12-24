@@ -275,3 +275,40 @@ test("F14.7 A discounted sale returned in two parts gives back exactly what was 
   await expect(page.getByText("Phiếu trả hàng (2)")).toBeVisible()
   await shot(page, "11-discounted-two-parts")
 })
+
+test("F14.8 A return whose restock was cut off half way is finished from the order", async ({ page }) => {
+  await ensureStock(branchId, product.sku, 5)
+  const shift = await gw<{ id: string }>(`/sales/api/v1/pos/shifts/active?branchId=${branchId}`)
+  const { variant } = await gw<{ variant: { id: string } }>(`/catalog/api/v1/products/lookup?sku=${product.sku}`)
+  const sale = await gw<{ orderId: string; orderCode: string }>("/sales/api/v1/pos/checkout", {
+    method: "POST",
+    body: { branchId, shiftId: shift.id, lines: [{ variantId: variant.id, qty: 1 }], paymentMethod: "CASH" },
+  })
+  const order = await gw<{ items: { id: string }[] }>(`/sales/api/v1/orders/${sale.orderId}`)
+  await gw("/sales/api/v1/returns", {
+    method: "POST",
+    body: { orderId: sale.orderId, items: [{ orderItemId: order.items[0].id, returnQty: 1 }] },
+  })
+  start = await onHand(branchId)
+
+  await page.goto("/orders")
+  await settled(page)
+  await page.getByText(sale.orderCode).first().click()
+  const detail = page.getByRole("dialog")
+  // the answer of the restock never arrives
+  await page.route("**/returns/*/receive", (route) => route.abort())
+  await detail.getByRole("button", { name: "Duyệt, hoàn tiền mặt" }).click()
+  await expect(detail.getByText(/Chưa nhập lại kho · Chưa hoàn tiền/)).toBeVisible()
+  const finish = detail.getByRole("button", { name: "Hoàn tất, hoàn tiền mặt" })
+  await expect(finish).toBeEnabled()
+  await expect(detail.getByRole("button", { name: "Từ chối" })).toHaveCount(0)
+  await finish.scrollIntoViewIfNeeded()
+  await shot(page, "12-return-stopped")
+  expect(await onHand(branchId)).toBe(start)
+
+  await page.unroute("**/returns/*/receive")
+  await finish.click()
+  await expect(detail.getByText(/Đã nhập lại kho · Đã hoàn/)).toBeVisible()
+  await shot(page, "13-return-finished")
+  expect(await onHand(branchId)).toBe(start + 1)
+})

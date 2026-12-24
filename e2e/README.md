@@ -54,8 +54,8 @@ The password reset runs end to end: the test reads the reset email from the loca
 ## Notes for whoever extends it
 
 - Add names, SKUs and prices to `support/data.ts`, never inline in a spec.
-- The local stack's Free plan is 1 branch / 3 users (`freePlan` in `data.ts`). Production's Free plan was changed by
-  hand, so `02-settings-and-plan` is meant for the local stack.
+- `freePlan` in `data.ts` is the local stack's Free plan (2 branches / 5 users, synced by hand with production's). A
+  stack seeded from `default-plans.ts` has 1 branch / 3 users, so `02-settings-and-plan` would fail there.
 - The app has almost no `data-testid`; selectors use role and visible text. A few lists are stale after creating
   something until the page reloads (a real app quirk): the specs reload and re-assert, which doubles as the
   persistence check.

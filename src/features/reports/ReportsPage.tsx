@@ -58,6 +58,7 @@ import {
 import { AdvancedReportsPanel } from "./AdvancedReportsPanel"
 import { listWarehouses } from "@/api/inventory/warehouses"
 import { listBranches } from "@/api/platform/branches"
+import { storeDay } from "@/lib/storeDay"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import {
   buildDemoBranchProfitability,
@@ -113,19 +114,18 @@ const formatCompactVnd = (value: number) => {
   return String(Math.round(value))
 }
 
-const toDateInput = (date: Date) => date.toISOString().slice(0, 10)
 
 function computePresetRange(preset: Exclude<DatePreset, "custom">) {
   const today = new Date()
-  const to = toDateInput(today)
+  const to = storeDay(today)
   if (preset === "month") {
     const first = new Date(today.getFullYear(), today.getMonth(), 1)
-    return { from: toDateInput(first), to }
+    return { from: storeDay(first), to }
   }
   const days = preset === "30d" ? 29 : 6
   const fromDate = new Date(today)
   fromDate.setDate(today.getDate() - days)
-  return { from: toDateInput(fromDate), to }
+  return { from: storeDay(fromDate), to }
 }
 
 function readInitialReportTab(propTab?: string | null): OmnichannelReportTab {

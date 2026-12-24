@@ -48,13 +48,15 @@ const KPI_LABELS = [
 const CHANNELS_CSV_HEADER =
   "Kênh bán,Số đơn,Đơn hoàn tất,Đơn hủy,Doanh thu gộp,Chiết khấu,Doanh thu thuần,Lợi nhuận gộp,AOV,Tỷ trọng (%)"
 
-const toDateInput = (date: Date) => date.toISOString().slice(0, 10)
+/** The store's day (Vietnam): insight groups sales by it (`salesDate`), not by the UTC day. */
+const toDateInput = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(date)
 
-/** The same UTC 7-day window the overview and the reports default to. */
+/**
+ * The last 7 store days, today included: what the overview and the reports must show by default.
+ */
 function defaultRange() {
   const to = new Date()
-  const from = new Date(to)
-  from.setDate(to.getDate() - 6)
+  const from = new Date(to.getTime() - 6 * 24 * 60 * 60 * 1000)
   return { from: toDateInput(from), to: toDateInput(to) }
 }
 

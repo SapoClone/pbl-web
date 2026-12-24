@@ -2,17 +2,17 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { listMembers } from "@/api/platform/members"
 import { getStaffSalesProducts, listStaffSales } from "@/api/sales/operations"
+import { storeDay } from "@/lib/storeDay"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 
 type Row = Record<string, unknown> & { staffId?: string; accountId?: string; id?: string; staffName?: string; name?: string }
 const rowsOf = (value: unknown): Row[] => Array.isArray(value) ? value as Row[] : (value as { data?: Row[] } | undefined)?.data ?? []
-const day = () => new Date().toISOString().slice(0, 10)
 
 export function StaffSalesPanel() {
   const isDemo = Boolean(useStoreAuth((s) => s.tokens?.isDemo))
-  const [from, setFrom] = useState(day)
-  const [to, setTo] = useState(day)
-  const [period, setPeriod] = useState({ from: day(), to: day() })
+  const [from, setFrom] = useState(() => storeDay())
+  const [to, setTo] = useState(() => storeDay())
+  const [period, setPeriod] = useState({ from: storeDay(), to: storeDay() })
   const [selected, setSelected] = useState("")
   const staffQuery = useQuery({ queryKey: ["staff-sales", period], queryFn: () => listStaffSales(period), enabled: !isDemo })
   const productsQuery = useQuery({ queryKey: ["staff-sales-products", selected, period], queryFn: () => getStaffSalesProducts(selected, period), enabled: !isDemo && Boolean(selected) })

@@ -44,6 +44,7 @@ import {
   type Supplier
 } from "@/api/inventory/procurement"
 import { DashboardHeader } from "@/shared/dashboard/DashboardHeader"
+import { storeDay } from "@/lib/storeDay"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 
 const DEMO_SUPPLIERS: Supplier[] = [
@@ -411,7 +412,7 @@ export function SuppliersPage() {
     try {
       downloadBlob(
         await exportPurchaseOrders(),
-        `don-mua-${new Date().toISOString().slice(0, 10)}.csv`
+        `don-mua-${storeDay()}.csv`
       )
     } catch (e) {
       setError(apiError(e))

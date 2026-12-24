@@ -66,6 +66,41 @@ describe("orders show only what the server knows", () => {
     useStoreAuth.setState({ tokens: null })
   })
 
+  it("lists the newest order first by default, not the marketplace ones", async () => {
+    const order = (code: string, type: string, createdAt: string) => ({
+      id: code, code, branchId: "b1", version: 1, status: "confirmed", orderStatus: "confirmed",
+      fulfillmentStatus: "unfulfilled", paymentMethod: "cod", customerName: "An", totalAmount: 49000, itemCount: 1,
+      createdBy: "u", createdAt, items: [towel], channel: { type, name: type }
+    })
+    // the server answers newest first
+    vi.mocked(ordersApi.listOrders).mockResolvedValue({
+      data: [
+        order("DH-COUNTER", "pos", "2026-11-17T09:00:00.000Z"),
+        order("DH-LAZADA", "lazada", "2026-11-16T09:00:00.000Z")
+      ],
+      pagination: { currentPage: 1, totalPages: 1, totalRecords: 2, limit: 25 }
+    } as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <OrderTable />
+      </QueryClientProvider>
+    )
+    await screen.findByText("DH-COUNTER")
+
+    expect(screen.getAllByRole("article")[0].textContent).toContain("DH-COUNTER")
+    expect((screen.getByDisplayValue("Thời gian tạo mới nhất") as HTMLSelectElement).value).toBe("newest")
+  })
+
+  it.each([
+    ["cancelled", "orderStatus", "cancelled"],
+    ["unpaid", "paymentStatus", "unpaid"]
+  ])("sends the %s filter in the form the orders API reads, not as an array", async (option, param, value) => {
+    await open([towel])
+    const filter = document.querySelector(`option[value="${option}"]`)?.closest("select") as HTMLSelectElement
+    fireEvent.change(filter, { target: { value: option } })
+    await waitFor(() => expect(ordersApi.listOrders).toHaveBeenLastCalledWith(expect.objectContaining({ [param]: value })))
+  })
+
   it("shows no picture and no variant for a product that has none", async () => {
     const row = await open([towel])
     expect(within(row).getByText("Khăn bông")).toBeTruthy()

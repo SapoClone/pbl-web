@@ -1,6 +1,7 @@
 import type { Locator, Page, Response } from "@playwright/test"
 import { branches, catalog, inventory } from "../support/data"
 import { asOwner, expect, settled, test } from "../support/fixtures"
+import { pickLine, pickVariants } from "../support/forms"
 
 /**
  * Flows F04.1 - F04.6 of flows/FLOWS.md: the stock of "Cửa hàng Cà Phê Hạt Mộc" - the opening receipt, the
@@ -29,6 +30,9 @@ const ISSUE_NOTE = "Phin nhôm bị móp khi vận chuyển, xuất hủy"
 
 /** The minimum stock we require for Arabica in F04.5: a quarter of its opening stock (40 / 4 = 10). */
 const ARABICA_MIN_THRESHOLD = Math.floor(inventory.openingStock.arabica / 4)
+
+/** What each unit cost to buy. */
+const UNIT_COST = { arabica: 80000, robusta: 110000, phin: 35000 }
 
 type StockKey = keyof typeof inventory.openingStock
 const stockKeys: StockKey[] = ["arabica", "robusta", "phin"]
@@ -85,20 +89,6 @@ async function readStock(page: Page): Promise<Record<StockKey, number>> {
   return result
 }
 
-/** Fill `Sản phẩm #n` and `Số lượng` of each line of a document form (receipt unit costs are left optional). */
-async function fillLines(
-  dialog: Locator,
-  lines: Array<{ product: { name: string; sku: string }; qty: number }>,
-) {
-  for (const [index, line] of lines.entries()) {
-    if (index > 0) await dialog.getByRole("button", { name: "Thêm dòng SKU" }).click()
-    await dialog
-      .getByRole("combobox", { name: new RegExp(`^Sản phẩm #${index + 1}`) })
-      .selectOption({ label: `${line.product.name} (${line.product.sku})` })
-    await dialog.getByRole("spinbutton", { name: /^Số lượng/ }).nth(index).fill(String(line.qty))
-  }
-}
-
 /** The created document's code comes back in the POST response and is used to find its row after a reload. */
 async function createdCode(response: Response): Promise<string> {
   expect(response.ok()).toBe(true)
@@ -139,10 +129,10 @@ test("F04.1 An opening receipt is posted and the stock tab shows the opening qua
       await page.getByRole("button", { name: "Tạo phiếu nhập" }).click()
       const dialog = page.getByRole("dialog")
       await expect(dialog.getByRole("heading", { name: "Tạo phiếu nhập kho" })).toBeVisible()
-      await dialog.getByRole("combobox", { name: /^Kho/ }).selectOption({ label: mainOption })
-      await fillLines(
+      await pickVariants(
         dialog,
-        stockKeys.map((key) => ({ product: catalog.products[key], qty: inventory.openingStock[key] })),
+        stockKeys.map((key) => ({ product: catalog.products[key], qty: inventory.openingStock[key], cost: UNIT_COST[key] })),
+        "Giá vốn",
       )
       await dialog
         .getByPlaceholder("Nhập số hóa đơn gốc, người giao nhận hoặc ghi chú nội bộ...")
@@ -200,8 +190,7 @@ test("F04.2 A draft receipt goes through 'Gửi duyệt' and 'Duyệt' and only 
     await selectTab(page, "Nhập kho")
     await page.getByRole("button", { name: "Tạo phiếu nhập" }).click()
     const dialog = page.getByRole("dialog")
-    await dialog.getByRole("combobox", { name: /^Kho/ }).selectOption({ label: mainOption })
-    await fillLines(dialog, [{ product: catalog.products.phin, qty: 1 }])
+    await pickVariants(dialog, [{ product: catalog.products.phin, qty: 1, cost: UNIT_COST.phin }], "Giá vốn")
     await dialog
       .getByPlaceholder("Nhập số hóa đơn gốc, người giao nhận hoặc ghi chú nội bộ...")
       .fill(DRAFT_RECEIPT_NOTE)
@@ -267,9 +256,9 @@ test("F04.3 A 'Hàng hỏng' issue for one phin is posted and takes that phin ba
     await page.getByRole("button", { name: "Tạo phiếu xuất" }).click()
     const dialog = page.getByRole("dialog")
     await expect(dialog.getByRole("heading", { name: "Tạo phiếu xuất kho" })).toBeVisible()
-    await dialog.getByRole("combobox", { name: /^Kho/ }).selectOption({ label: mainOption })
     await dialog.getByRole("combobox", { name: /^Lý do xuất/ }).selectOption({ label: "Hàng hỏng" })
-    await fillLines(dialog, [{ product: catalog.products.phin, qty: 1 }])
+    await pickLine(dialog, 1, catalog.products.phin)
+    await dialog.getByRole("spinbutton", { name: /^Số lượng/ }).fill("1")
     await dialog
       .getByPlaceholder("Nhập số hóa đơn gốc, người giao nhận hoặc ghi chú nội bộ...")
       .fill(ISSUE_NOTE)
@@ -307,59 +296,34 @@ test("F04.3 A 'Hàng hỏng' issue for one phin is posted and takes that phin ba
   })
 })
 
-test("F04.4 The ledger and the stock movements show the receipt lines and the issue", async ({ page, step }) => {
-  await step("Open 'Sổ kho' for the main branch", async () => {
-    await openInventory(page, "ledger")
-    await expect(page.getByRole("row").filter({ hasText: "Nhập kho" }).first()).toBeVisible()
+test("F04.4 The stock movements show the receipt lines and the issue", async ({ page, step }) => {
+  await step("Open 'Biến động kho' for the main warehouse", async () => {
+    await openInventory(page, "movements")
+    await page.getByRole("combobox", { name: /^Sắp xếp/ }).selectOption({ label: "Cũ nhất" })
   })
 
-  await step("The three opening receipt lines are in the ledger with their data.ts quantities", async () => {
+  await step("The three opening receipt lines are there with their data.ts quantities", async () => {
     for (const key of stockKeys) {
-      const product = catalog.products[key]
-      // there are several "Nhập kho" rows for the phin (the +1 of F04.2), so match the delta as well
-      const row = productRow(page, product.sku)
+      const row = productRow(page, catalog.products[key].sku)
         .filter({ hasText: "Nhập kho" })
         .filter({ hasText: `+${inventory.openingStock[key]}` })
       await expect(row.first()).toBeVisible()
     }
   })
 
-  await step("The damaged-goods issue is in the ledger as 'Xuất kho' with -1", async () => {
-    const row = productRow(page, catalog.products.phin.sku)
-      .filter({ hasText: "Xuất kho" })
-      .filter({ hasText: "-1" })
+  await step("The damaged-goods issue is there as 'Xuất kho' with -1", async () => {
+    const row = productRow(page, catalog.products.phin.sku).filter({ hasText: "Xuất kho" }).filter({ hasText: "-1" })
     await expect(row.first()).toBeVisible()
-  })
-
-  await step("'Biến động kho' shows the same movements per warehouse", async () => {
-    await selectTab(page, "Biến động kho")
-    for (const key of stockKeys) {
-      const row = productRow(page, catalog.products[key].sku)
-        .filter({ hasText: "MANUAL_RECEIPT" })
-        .filter({ hasText: `+${inventory.openingStock[key]}` })
-      await expect(row.first()).toBeVisible()
-    }
-    const issue = productRow(page, catalog.products.phin.sku)
-      .filter({ hasText: "MANUAL_ISSUE" })
-      .filter({ hasText: "-1" })
-    await expect(issue.first()).toBeVisible()
   })
 })
 
 test("F04.5 A minimum threshold for Arabica is saved and survives a reload", async ({ page, step }) => {
-  await step("Open 'Theo kho' under the 'Định mức' tab", async () => {
-    await openInventory(page, "thresholds")
-    await page.getByRole("button", { name: "Theo kho" }).click()
-    const form = page.locator("section").filter({ has: page.getByRole("heading", { name: "Thiết lập định mức tồn" }) })
-    await expect(form).toBeVisible()
-  })
-
   await step("Set a minimum of a quarter of the opening stock for Arabica", async () => {
-    const form = page.locator("section").filter({ has: page.getByRole("heading", { name: "Thiết lập định mức tồn" }) })
-    await form.getByRole("combobox", { name: /^Kho/ }).selectOption({ label: `${branches.main.name}` })
-    await form
-      .getByRole("combobox", { name: /^Sản phẩm/ })
-      .selectOption({ label: `${catalog.products.arabica.name} (${catalog.products.arabica.sku})` })
+    await openInventory(page, "thresholds")
+    await page.getByRole("button", { name: /định mức$/ }).click()
+    const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Lưu định mức" }) })
+    await form.getByRole("combobox").first().fill(catalog.products.arabica.sku)
+    await form.getByRole("option", { name: new RegExp(catalog.products.arabica.sku) }).click()
     await form.getByRole("spinbutton", { name: "Tồn tối thiểu" }).fill(String(ARABICA_MIN_THRESHOLD))
     await form.getByRole("button", { name: "Lưu định mức" }).click()
     await expect(form).toHaveCount(0)
@@ -382,53 +346,29 @@ test("F04.5 A minimum threshold for Arabica is saved and survives a reload", asy
   })
 })
 
-test("F04.6 A receipt with no product or a zero quantity is refused", async ({ page, step }) => {
+test("F04.6 A receipt without a quantity or a unit cost is refused", async ({ page, step }) => {
   // Count actual POSTs: none of the refused attempts may reach the backend.
   let created = 0
   page.on("response", (response) => {
     if (response.request().method() === "POST" && receiptPath.test(new URL(response.url()).pathname)) created++
   })
+  const dialog = page.getByRole("dialog")
+  const submit = dialog.getByRole("button", { name: "Tạo phiếu", exact: true })
 
-  await step("Open the receipt form with a warehouse selected", async () => {
+  await step("Submitting without a product asks for a quantity", async () => {
     await openInventory(page, "receipts")
     await page.getByRole("button", { name: "Tạo phiếu nhập" }).click()
-    const dialog = page.getByRole("dialog")
-    await dialog.getByRole("combobox", { name: /^Kho/ }).selectOption({ label: mainOption })
+    await submit.click()
+    await expect(dialog.getByText("Vui lòng nhập số lượng cho ít nhất một phân loại.")).toBeVisible()
   })
 
-  await step("Submitting without a product shows the inventory's validation message", async () => {
-    const dialog = page.getByRole("dialog")
-    await dialog.getByRole("button", { name: "Tạo phiếu", exact: true }).click()
-    await expect(dialog.getByText("Vui lòng chọn sản phẩm và nhập số lượng dương cho tất cả các dòng.")).toBeVisible()
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole("button", { name: "Hủy" }).click()
-    await expect(dialog).toBeHidden()
-  })
-
-  await step("A quantity of 0 is blocked by the form's 0.001 minimum", async () => {
-    await page.getByRole("button", { name: "Tạo phiếu nhập" }).click()
-    const dialog = page.getByRole("dialog")
-    await dialog.getByRole("combobox", { name: /^Sản phẩm #1/ }).selectOption({
-      label: `${catalog.products.arabica.name} (${catalog.products.arabica.sku})`,
-    })
-    const qty = dialog.getByRole("spinbutton", { name: /^Số lượng/ }).first()
-    await qty.fill("0")
-    await expect.poll(() => qty.evaluate((el) => (el as HTMLInputElement).validity.rangeUnderflow)).toBe(true)
-    await dialog.getByRole("button", { name: "Tạo phiếu", exact: true }).click()
-    // UX finding: the native min=0.001 stops the submit before the app's own "số lượng dương" message can show
-    await expect(dialog).toBeVisible()
-    await expect(qty).toBeFocused()
-  })
-
-  await step("Clearing the quantity shows the inventory's own message; no receipt was created", async () => {
-    const dialog = page.getByRole("dialog")
-    const qty = dialog.getByRole("spinbutton", { name: /^Số lượng/ }).first()
-    await qty.fill("")
-    await dialog.getByRole("button", { name: "Tạo phiếu", exact: true }).click()
-    await expect(dialog.getByText("Vui lòng chọn sản phẩm và nhập số lượng dương cho tất cả các dòng.")).toBeVisible()
-    await expect(dialog).toBeVisible()
+  await step("A quantity without a unit cost names the SKU that misses it", async () => {
+    const { sku } = catalog.products.arabica
+    await dialog.getByRole("combobox", { name: "Tìm sản phẩm" }).fill(sku)
+    await dialog.getByRole("option", { name: new RegExp(sku) }).click()
+    await dialog.getByRole("spinbutton", { name: `Số lượng ${sku}` }).fill("2")
+    await submit.click()
+    await expect(dialog.getByText(`${sku}: chưa nhập giá vốn.`, { exact: false })).toBeVisible()
     expect(created).toBe(0)
-    await dialog.getByRole("button", { name: "Hủy" }).click()
-    await expect(dialog).toBeHidden()
   })
 })

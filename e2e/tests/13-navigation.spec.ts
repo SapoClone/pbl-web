@@ -41,7 +41,6 @@ const navPages: NavPage[] = [
   },
   {
     item: "Tồn kho",
-    firstChild: "Tổng quan tồn kho",
     path: "/inventory",
     breadcrumb: "Quản lý Kho & Tồn",
     heading: "Tồn kho",
@@ -57,10 +56,10 @@ const navPages: NavPage[] = [
   },
   {
     item: "Kênh bán hàng",
-    firstChild: "Tổng quan & Lazada",
+    firstChild: "Gian hàng & Kết nối",
     path: "/channels",
-    breadcrumb: "Kênh bán & Sàn TMĐT",
-    heading: "Kênh bán hàng & Tích hợp Lazada",
+    breadcrumb: "Kênh bán hàng",
+    heading: "Kênh bán hàng",
   },
   {
     item: "Khách hàng",
@@ -199,15 +198,23 @@ test("F13.4 Channels with no marketplace: empty state, connect dialog, validatio
   await page.goto("/channels")
   await settled(page)
 
-  await step("The channels page shows the Lazada empty state", async () => {
-    await expect(page.getByRole("heading", { level: 1, name: "Kênh bán hàng & Tích hợp Lazada" })).toBeVisible()
-    await expect(page.getByText("Chưa có gian hàng Lazada nào được kết nối.")).toBeVisible()
-    await expect(page.getByRole("button", { name: "Thêm gian hàng Lazada" })).toBeVisible()
-    await expect(page.getByRole("button", { name: "Thêm gian hàng Shopee" })).toBeVisible()
+  const emptyState = page.getByText("Chưa có kênh bán hàng nào được kết nối.")
+
+  await step("The channels page shows the empty state", async () => {
+    await expect(page.getByRole("heading", { level: 1, name: "Kênh bán hàng", exact: true })).toBeVisible()
+    await expect(emptyState).toBeVisible()
+    // one in the header, one in the empty state
+    await expect(page.getByRole("button", { name: "Thêm kênh" })).toHaveCount(2)
   })
 
-  await step("'Kết nối gian hàng Lazada' opens the connect dialog with both marketplaces", async () => {
-    await page.getByRole("button", { name: "Kết nối gian hàng Lazada" }).click()
+  await step("'Thêm kênh' offers the providers; Lazada opens the connect dialog", async () => {
+    await page.getByRole("button", { name: "Thêm kênh" }).first().click()
+    const picker = page.getByRole("dialog")
+    await expect(picker.getByRole("heading", { name: "Thêm kênh bán hàng" })).toBeVisible()
+    for (const provider of ["Lazada", "Shopee", "WooCommerce"]) {
+      await expect(picker.getByRole("button", { name: new RegExp(provider) })).toBeVisible()
+    }
+    await picker.getByRole("button", { name: /Lazada/ }).click()
     const dialog = page.getByRole("dialog")
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole("heading", { name: "Kết nối gian hàng Lazada" })).toBeVisible()
@@ -230,12 +237,14 @@ test("F13.4 Channels with no marketplace: empty state, connect dialog, validatio
       .poll(() => branch.evaluate((el) => (el as HTMLSelectElement).validationMessage))
       .not.toBe("") // the local browser prints "Please select an item in the list." in the vi-VN test run
     await expect(dialog).toBeVisible()
-    await expect(page.getByText("Chưa có gian hàng Lazada nào được kết nối.")).toBeVisible()
+    await expect(emptyState).toBeVisible()
   })
 
   await step("In token mode, submitting without an Access Token shows the app's validation message", async () => {
     const dialog = page.getByRole("dialog")
     await dialog.getByLabel("Chi nhánh ghi nhận doanh thu & đơn hàng *").selectOption({ index: 1 })
+    // changing the branch clears the warehouse, which the form asks for before the token
+    await dialog.getByLabel("Kho xuất hàng & đồng bộ tồn kho *").selectOption({ index: 1 })
     await dialog.getByRole("button", { name: /Kết nối bằng Token có sẵn/ }).click()
     await dialog.getByRole("button", { name: "Hoàn tất Kết nối Gian hàng" }).click()
     await expect(
@@ -247,10 +256,10 @@ test("F13.4 Channels with no marketplace: empty state, connect dialog, validatio
   await step("Closing the dialog leaves no connection, including after a reload", async () => {
     await page.getByRole("dialog").getByRole("button", { name: "Đóng" }).click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
-    await expect(page.getByText("Chưa có gian hàng Lazada nào được kết nối.")).toBeVisible()
+    await expect(emptyState).toBeVisible()
     await page.reload()
     await settled(page)
-    await expect(page.getByText("Chưa có gian hàng Lazada nào được kết nối.")).toBeVisible()
+    await expect(emptyState).toBeVisible()
   })
 })
 

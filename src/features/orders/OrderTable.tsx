@@ -48,6 +48,7 @@ import {
   type ShippingProviderApi
 } from "@/api/sales/orders"
 import { ordersQueryOptions } from "@/api/tanstack-query/ordersQueryOptions"
+import { storeDay } from "@/lib/storeDay"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { orders as demoOrders } from "@/shared/dashboard/dashboard.mock"
 import type { Order } from "@/shared/dashboard/dashboard.types"
@@ -323,7 +324,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
   const [debouncedQueryText, setDebouncedQueryText] = useState("")
   const [status, setStatus] = useState("all")
   const [channel, setChannel] = useState("all")
-  const [sortBy, setSortBy] = useState<"sla" | "newest" | "amount">("sla")
+  const [sortBy, setSortBy] = useState<"sla" | "newest" | "amount">("newest")
   const [page, setPage] = useState(1)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
   const [expandedOrders, setExpandedOrders] = useState<Record<string, boolean>>(
@@ -399,14 +400,14 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
       sort: sortBy === "amount" ? "totalAmount" : "createdAt",
       order: "desc"
     }
-    // The orders API expects `channel=pos` or `channel=pos,website`.
+    // The orders API expects `channel=pos` or `channel=pos,website`, and the same for the statuses.
     // Passing an array makes Axios serialize this as `channel[]=pos`, which
     // the backend DTO does not bind and silently leaves the list unfiltered.
     if (channel !== "all") params.channel = channel
     if (status === "processing") params.tab = "processing"
     if (status === "completed") params.tab = "completed"
-    if (status === "unpaid") params.paymentStatus = ["unpaid"]
-    if (status === "cancelled") params.orderStatus = ["cancelled"]
+    if (status === "unpaid") params.paymentStatus = "unpaid"
+    if (status === "cancelled") params.orderStatus = "cancelled"
     return params
   }, [channel, compact, debouncedQueryText, page, sortBy, status])
 
@@ -659,7 +660,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         (b.rawCreatedAt ?? "").localeCompare(a.rawCreatedAt ?? "")
       )
     }
-    // Default "sla": Prioritize Lazada & processing orders first
+    // "sla": Prioritize Lazada & processing orders first
     return [...base].sort((a, b) => {
       const aLzd = a.channel === "Lazada" ? 1 : 0
       const bLzd = b.channel === "Lazada" ? 1 : 0
@@ -879,7 +880,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
           const url = URL.createObjectURL(blob)
           const link = document.createElement("a")
           link.href = url
-          link.download = `don-hang-${new Date().toISOString().slice(0, 10)}.csv`
+          link.download = `don-hang-${storeDay()}.csv`
           link.click()
           URL.revokeObjectURL(url)
         })
@@ -908,7 +909,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
-    link.download = `don-hang-da-kenh-${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `don-hang-da-kenh-${storeDay()}.csv`
     link.click()
     URL.revokeObjectURL(url)
   }

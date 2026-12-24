@@ -8,7 +8,8 @@ import { branches, freePlan, store } from "../support/data"
  *
  * Needs: 01 (the store, the owner session and the one branch the store was created with).
  * Leaves: the store's phone/address are store.newPhone / store.newAddress, the only branch carries BRANCH_ADDRESS and
- * the store still has exactly one branch (F02.5 tries to add a second one and must be refused).
+ * the store still has exactly one branch: F02.5 fills the plan with a second one, sees the third refused, then
+ * deactivates and deletes the second, because later specs assume a single branch.
  *
  * The two UX findings of the earlier run are fixed: saving the store confirms it in the store card (F02.1) and a
  * refused branch creation shows the backend's precise plan-limit message next to the form (F02.5).
@@ -117,14 +118,14 @@ test("F02.3 The plan section shows the current Free plan, its limits and the usa
     await expect(card).toContainText(`${freePlan.branches} chi nhánh`)
     await expect(card).toContainText(`${freePlan.users} người dùng`)
     await expect(card).toContainText(`${freePlan.products} sản phẩm`)
-    await expect(card).toContainText(`${freePlan.storageGb} GB lưu trữ`)
+    await expect(card).toContainText(`${freePlan.storageGb.toLocaleString("vi-VN")} GB lưu trữ`)
   })
 
   await step("The usage lines: 1 branch and 1 user against the plan's limits", async () => {
     await expect(usageTile(page, "Chi nhánh")).toContainText(`${usageNow.branches} / ${freePlan.branches}`)
     await expect(usageTile(page, "Người dùng")).toContainText(`${usageNow.users} / ${freePlan.users}`)
     await expect(usageTile(page, "Sản phẩm")).toContainText(`/ ${freePlan.products}`)
-    await expect(usageTile(page, "Dung lượng (GB)")).toContainText(`/ ${freePlan.storageGb}`)
+    await expect(usageTile(page, "Dung lượng (GB)")).toContainText(`/ ${freePlan.storageGb.toLocaleString("vi-VN")}`)
   })
 
   await step("The page says plan changes are made by the system admin", async () => {
@@ -171,47 +172,74 @@ test("F02.4 The branch list shows the store's branch and its edited address pers
   })
 })
 
-test("F02.5 The Free plan refuses a second branch", async ({ page, step }) => {
+test("F02.5 The Free plan allows a second branch and refuses a third", async ({ page, step }) => {
   await page.goto("/settings")
-
-  await step("The plan allows one branch and the store already uses it", async () => {
-    const card = planSection(page).locator("article").filter({ hasText: "Gói hiện tại" })
-    await expect(card).toContainText(`${freePlan.branches} chi nhánh`)
-    await expect(page.getByRole("row").filter({ hasText: branches.main.name })).toHaveCount(1)
-  })
-
+  // the backend never reuses a branch code, even of a deleted branch, so a re-run needs a new one
+  const secondCode = `${branches.second.code}-${Date.now().toString(36).slice(-4).toUpperCase()}`
   const dialog = page.getByRole("dialog")
-  await step("Fill in a second branch ('Chi nhánh Quận 3')", async () => {
+  const storeCard = page.getByRole("button", { name: new RegExp(store.name) })
+  const secondRow = page.getByRole("row").filter({ hasText: secondCode })
+
+  /** Fill in the new-branch form and submit it; returns the server's answer. */
+  async function addBranch(name: string, code: string) {
     await page.getByRole("button", { name: "Thêm chi nhánh" }).click()
     await expect(dialog.getByRole("heading", { name: "Thêm chi nhánh" })).toBeVisible()
-    await dialog.getByLabel("Tên chi nhánh").fill(branches.second.name)
-    await dialog.getByLabel("Mã chi nhánh").fill(branches.second.code)
+    await dialog.getByLabel("Tên chi nhánh").fill(name)
+    await dialog.getByLabel("Mã chi nhánh").fill(code)
     await dialog.getByLabel("Địa chỉ").fill(branches.second.address)
     await dialog.getByLabel("Số điện thoại").fill(branches.second.phone)
-  })
-
-  await step("Submit: the plan limit refuses it and the page shows an error", async () => {
     const [response] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith("/branches") && r.request().method() === "POST"),
       dialog.getByRole("button", { name: "Tạo chi nhánh" }).click(),
     ])
-    // 409 quota.error.limit_reached: the backend's precise message is now shown in the dialog instead of a
-    // generic creation error.
-    expect(response.status()).toBe(409)
-    await expect(
-      dialog.getByText("Gói Free chỉ cho phép tối đa 1 chi nhánh. Hãy nâng cấp gói để thêm."),
-    ).toBeVisible()
-    await expect(dialog).toBeVisible()
+    return response
+  }
+
+  await step("The plan allows two branches and the store uses one", async () => {
+    const card = planSection(page).locator("article").filter({ hasText: "Gói hiện tại" })
+    await expect(card).toContainText(`${freePlan.branches} chi nhánh`)
+    await expect(page.getByRole("row").filter({ hasText: branches.main.name })).toHaveCount(1)
+    await expect(page.getByRole("row")).toHaveCount(2)
   })
 
-  await step("Close and reload: the store still has exactly one branch", async () => {
+  await step("Add a second branch ('Chi nhánh Quận 3'): it is accepted and listed", async () => {
+    expect((await addBranch(branches.second.name, secondCode)).status()).toBe(201)
+    await expect(dialog).toHaveCount(0)
+    await page.reload()
+    await expect(secondRow).toContainText(branches.second.name)
+    // the table's header row plus the two branches
+    await expect(page.getByRole("row")).toHaveCount(3)
+    await expect(storeCard).toContainText("2 chi nhánh")
+  })
+
+  await step("A third branch is refused: the plan limit is shown in the form", async () => {
+    // 409 quota.error.limit_reached: the backend's precise message is shown in the dialog
+    expect((await addBranch(branches.third.name, branches.third.code)).status()).toBe(409)
+    await expect(
+      dialog.getByText(
+        `Gói ${freePlan.name} chỉ cho phép tối đa ${freePlan.branches} chi nhánh. Hãy nâng cấp gói để thêm.`,
+      ),
+    ).toBeVisible()
     await dialog.getByRole("button", { name: "Hủy" }).click()
     await expect(dialog).toHaveCount(0)
     await page.reload()
-    await expect(page.getByRole("row").filter({ hasText: branches.second.code })).toHaveCount(0)
-    await expect(page.getByRole("row").filter({ hasText: branches.second.name })).toHaveCount(0)
-    // the table's header row plus the one branch
+    await expect(page.getByRole("row").filter({ hasText: branches.third.code })).toHaveCount(0)
+    await expect(page.getByRole("row")).toHaveCount(3)
+  })
+
+  await step("Deactivate and delete the second branch: the store is back to one branch", async () => {
+    await secondRow.getByRole("button", { name: "Ngừng hoạt động" }).click()
+    await expect(secondRow.getByRole("button", { name: "Kích hoạt" })).toBeVisible()
+    page.once("dialog", (confirm) => confirm.accept())
+    // the trash button is the row's last one and has only an icon
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "DELETE" && /\/branches\/[^/]+$/.test(r.url())),
+      secondRow.getByRole("button").last().click(),
+    ])
+    expect(response.ok(), `delete branch: ${response.status()}`).toBe(true)
+    await page.reload()
+    await expect(page.getByRole("row").filter({ hasText: branches.main.name })).toHaveCount(1)
     await expect(page.getByRole("row")).toHaveCount(2)
-    await expect(page.getByRole("button", { name: new RegExp(store.name) })).toContainText("1 chi nhánh")
+    await expect(storeCard).toContainText("1 chi nhánh")
   })
 })

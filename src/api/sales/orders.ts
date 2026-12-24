@@ -171,8 +171,8 @@ export type ListOrdersParams = {
   customerId?: string
   q?: string
   tab?: "all" | "new" | "confirmed" | "packing" | "shipping" | "completed" | "needs_action" | "processing"
-  orderStatus?: string[]
-  paymentStatus?: string[]
+  orderStatus?: string
+  paymentStatus?: string
   fulfillmentStatus?: string[]
   channel?: string | string[]
   sort?: "createdAt" | "totalAmount"

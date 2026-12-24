@@ -12,6 +12,7 @@ import {
   getSalesSummaryByChannel, getSalesSummaryHourly, getSalesSummaryTopProducts,
   listInsightExportJobs
 } from "@/api/insight/reports"
+import { storeDay } from "@/lib/storeDay"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 
 const reports = [
@@ -44,15 +45,14 @@ const callReport = (id: ReportId, params: Record<string, unknown>) => {
     case "summaryBranch": return getSalesSummaryByBranch(params)
   }
 }
-const moneyDate = () => new Date().toISOString().slice(0, 10)
 
 export function AdvancedReportsPanel() {
   const isDemo = Boolean(useStoreAuth((state) => state.tokens?.isDemo))
   const queryClient = useQueryClient()
   const [report, setReport] = useState<ReportId>("overview")
-  const [from, setFrom] = useState(moneyDate)
-  const [to, setTo] = useState(moneyDate)
-  const [applied, setApplied] = useState({ from: moneyDate(), to: moneyDate() })
+  const [from, setFrom] = useState(() => storeDay())
+  const [to, setTo] = useState(() => storeDay())
+  const [applied, setApplied] = useState({ from: storeDay(), to: storeDay() })
   const [exportError, setExportError] = useState("")
   const result = useQuery({ queryKey: ["advanced-insight-report", report, applied], queryFn: () => callReport(report, applied), enabled: !isDemo })
   const jobs = useQuery({ queryKey: ["insight-export-jobs"], queryFn: () => listInsightExportJobs({ limit: 10 }), enabled: !isDemo })

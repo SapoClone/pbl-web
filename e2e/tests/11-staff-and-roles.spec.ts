@@ -143,7 +143,7 @@ test("F11.2 Register the cashier, add him with the role and branch scope, and re
     await page.goto("/staff")
     await settled(page)
     await expect(page.getByRole("heading", { name: "Nhân viên & Quyền", level: 1 })).toBeVisible()
-    await expect(page.getByRole("tab", { name: "Nhân viên" })).toHaveAttribute("aria-selected", "true")
+    await expect(page.getByRole("tab", { name: "Nhân viên", exact: true })).toHaveAttribute("aria-selected", "true")
   })
 
   await step(`Add ${cashier.name} by email with '${cashierRole.name}' and the '${mainBranch.name}' scope`, async () => {
@@ -275,7 +275,8 @@ test("F11.3 Schedule Nam's morning shift Mon-Fri and refuse overlaps or an inver
 
 test("F11.4 Nam's role shows only the pages it can open", async ({ browser, step }) => {
   // A fresh context: none of the owner's saved session may leak into the cashier's view.
-  const context = await browser.newContext()
+  // (browser.newContext() inherits this file's storageState unless it is overridden)
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
   const page = await context.newPage()
 
   try {
@@ -300,7 +301,7 @@ test("F11.4 Nam's role shows only the pages it can open", async ({ browser, step
       const sidebar = page.getByRole("complementary")
       await expect(sidebar.getByRole("button", { name: "Nhân viên & Quyền", exact: true })).toHaveCount(0)
       await expect(sidebar.getByRole("button", { name: "Báo cáo", exact: true })).toHaveCount(0)
-      await expect(sidebar.getByRole("button", { name: "Sản phẩm", exact: true })).toHaveCount(0)
+      await expect(sidebar.getByRole("link", { name: "Sản phẩm", exact: true })).toHaveCount(0)
     })
 
     await step("Opening /staff directly shows the no-access page and no 'Thêm nhân viên' button", async () => {
@@ -331,7 +332,7 @@ test("F11.5 Locking Nam refuses his sign-in; unlocking lets him back in", async 
   })
 
   await step("While locked, signing in with the right password cannot enter the store", async () => {
-    const context = await browser.newContext()
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
     const locked = await context.newPage()
     try {
       await locked.goto("/login")
@@ -359,7 +360,7 @@ test("F11.5 Locking Nam refuses his sign-in; unlocking lets him back in", async 
   })
 
   await step("After unlock the same credentials open his workspace", async () => {
-    const context = await browser.newContext()
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
     const unlocked = await context.newPage()
     try {
       await unlocked.goto("/login")
