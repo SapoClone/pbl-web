@@ -363,3 +363,13 @@ test("F14.10 A sale the gateway gave up on is finished, never sold twice", async
   expect(keys[0]).toBe(keys[1])
   await expect.poll(() => onHand(branchId)).toBe(start - 1)
 })
+
+test("F14.11 The sales and refunds reach the cash book, with readable amounts", async ({ page }) => {
+  await page.goto("/finance")
+  await settled(page)
+  const vouchers = page.locator("section", { has: page.getByRole("heading", { name: "Phiếu thu, chi" }) })
+  await expect(vouchers.getByText(/^\+[\d.]+ ₫$/).first()).toBeVisible()
+  await expect(vouchers.getByText(/^-[\d.]+ ₫$/).first()).toBeVisible()
+  await expect(vouchers.getByText("Đã ghi sổ").first()).toBeVisible()
+  await shot(page, "17-finance-cash-book")
+})
