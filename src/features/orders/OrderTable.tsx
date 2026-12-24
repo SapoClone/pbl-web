@@ -28,12 +28,10 @@ import {
 } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { listActiveVariants } from "@/api/catalog/variants"
-import { apiErrorCode } from "@/api/error-code"
 import {
   cancelOrder,
   completeOrder,
   confirmOrder,
-  createOrderReturn,
   exportOrdersCsv,
   getOrder,
   getOrderHistory,
@@ -64,6 +62,8 @@ import {
   type OrderAction,
   type OrderStep
 } from "./orderSteps"
+import { OrderReturnModal } from "./OrderReturnModal"
+import { OrderReturnsSection } from "./OrderReturnsSection"
 
 type EnrichedOrderItem = {
   id?: string
@@ -560,8 +560,8 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
         id: order.code,
         externalOrderCode: order.externalOrderCode ?? null,
         customer:
-          order.customerName ??
-          order.customer?.name ??
+          // the name the server gives a counter sale without a customer
+          [order.customerName, order.customer?.name].find((name) => name && name !== "Walk-in Customer") ??
           (order.channel?.type === "marketplace"
             ? "Khách hàng Lazada"
             : "Khách lẻ"),
@@ -1543,7 +1543,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
                             }}
                             className="flex w-full items-center gap-2 px-3 py-2 text-left text-amber-700 hover:bg-amber-50/50"
                           >
-                            <RotateCcw size={13} /> Đổi trả hàng & Hoàn tiền
+                            <RotateCcw size={13} /> Trả hàng & hoàn tiền
                           </button>
                         )}
                         {canDo(order, "cancel") && order.status !== "Đã giao" &&
@@ -1616,6 +1616,7 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
             setReturnOrder(target)
           }}
           busy={busyOrderId !== null}
+          onReturnsChanged={refreshOrderQueries}
           onConfirm={() => {
             const target = selected
             setSelected(null)
@@ -1679,16 +1680,17 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
           isDemo={isDemo}
           onClose={() => setReturnOrder(null)}
           onSuccess={async (summaryText) => {
-            setOrderOverrides((prev) => ({
-              ...prev,
-              [returnOrder.id]: {
-                ...prev[returnOrder.id],
-                fulfillmentStatus: "Đã hoàn trả",
-                step: "returned"
-              }
-            }))
+            if (isDemo) {
+              setOrderOverrides((prev) => ({
+                ...prev,
+                [returnOrder.id]: {
+                  ...prev[returnOrder.id],
+                  fulfillmentStatus: "Đã hoàn trả",
+                  step: "returned"
+                }
+              }))
+            }
             setActionBanner(summaryText)
-            setReturnOrder(null)
             await refreshOrderQueries()
           }}
         />
@@ -1892,224 +1894,6 @@ function LazadaPackAndPrintModal({
   )
 }
 
-const returnErrorMessage = (error: unknown) => {
-  if (apiErrorCode(error) === "SHIFT_REQUIRED") {
-    return "Cần có ca thu ngân đang mở để hoàn tiền mặt. Hãy mở ca bán hàng trước."
-  }
-  const message = (error as { response?: { data?: { message?: unknown } } })
-    ?.response?.data?.message
-  return typeof message === "string" && message
-    ? message
-    : "Không thể tạo phiếu trả hàng. Vui lòng thử lại."
-}
-
-export function OrderReturnModal({
-  order,
-  isDemo,
-  onClose,
-  onSuccess
-}: {
-  order: OrderRow
-  isDemo: boolean
-  onClose: () => void
-  onSuccess: (summary: string) => Promise<void>
-}) {
-  const items = order.items ?? []
-  const [returnQtys, setReturnQtys] = useState<Record<string, number>>(() =>
-    Object.fromEntries(items.map((it) => [it.sku, it.quantity]))
-  )
-  const [restock, setRestock] = useState(true)
-  const [refundMethod, setRefundMethod] = useState<
-    "cash" | "transfer" | "card" | "e_wallet"
-  >("transfer")
-  const [reason, setReason] = useState("Khách đổi size / sản phẩm lỗi")
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState("")
-  const refundTotal = useMemo(
-    () =>
-      items.reduce(
-        (sum, it) => sum + (returnQtys[it.sku] ?? 0) * it.unitPrice,
-        0
-      ),
-    [items, returnQtys]
-  )
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-    setError("")
-    const selectedLines = items.filter((it) => (returnQtys[it.sku] ?? 0) > 0)
-    if (selectedLines.length === 0) {
-      setError("Vui lòng chọn ít nhất 1 sản phẩm có số lượng trả > 0.")
-      return
-    }
-    setPending(true)
-    try {
-      if (!isDemo && order.orderUuid) {
-        const apiLines = selectedLines
-          .filter((it) => Boolean(it.id))
-          .map((it) => ({
-            orderItemId: it.id!,
-            quantity: returnQtys[it.sku]
-          }))
-        if (apiLines.length > 0) {
-          await createOrderReturn(order.orderUuid, {
-            items: apiLines,
-            reason: reason.trim() || undefined,
-            restock,
-            refund:
-              refundTotal > 0
-                ? { method: refundMethod, amount: refundTotal }
-                : undefined
-          })
-        }
-      }
-      await onSuccess(
-        `Đã tạo phiếu trả hàng cho đơn ${order.externalOrderCode || order.id} (${selectedLines.length} SKU · Hoàn tiền ${refundTotal.toLocaleString("vi-VN")} ₫${restock ? " · Đã nhập lại kho" : ""}).`
-      )
-    } catch (returnError) {
-      setError(returnErrorMessage(returnError))
-    } finally {
-      setPending(false)
-    }
-  }
-
-  return (
-    <div
-      className="backdrop-blur-xs fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 p-4"
-      role="dialog"
-      aria-modal="true"
-    >
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl"
-      >
-        <div className="flex items-start justify-between border-b border-slate-100 pb-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-600">
-              Đổi trả hàng & Hoàn tiền ({order.channel})
-            </p>
-            <h2 className="mt-1 text-lg font-bold text-slate-900">
-              Đơn hàng {order.externalOrderCode || order.id} · {order.customer}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-700"
-          >
-            <X size={19} />
-          </button>
-        </div>
-
-        <div className="mt-4 max-h-60 space-y-2.5 overflow-y-auto">
-          {items.map((item) => (
-            <div
-              key={item.sku}
-              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 text-xs"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-slate-800">
-                  {item.name}
-                </p>
-                <p className="mt-0.5 text-slate-400">
-                  SKU: {item.sku} · Đơn giá:{" "}
-                  {item.unitPrice.toLocaleString("vi-VN")} ₫ (Đã mua:{" "}
-                  {item.quantity})
-                </p>
-              </div>
-              <label className="flex items-center gap-2 font-medium text-slate-600">
-                <span>SL trả:</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={item.quantity}
-                  value={returnQtys[item.sku] ?? 0}
-                  onChange={(e) =>
-                    setReturnQtys((prev) => ({
-                      ...prev,
-                      [item.sku]: Math.min(
-                        item.quantity,
-                        Math.max(0, Number(e.target.value) || 0)
-                      )
-                    }))
-                  }
-                  className="h-8 w-16 rounded-lg border border-slate-200 px-2 text-center font-semibold text-slate-800"
-                />
-              </label>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-4 grid gap-3 text-xs sm:grid-cols-2">
-          <label className="font-medium text-slate-600">
-            Phương thức hoàn tiền
-            <select
-              value={refundMethod}
-              onChange={(e) =>
-                setRefundMethod(
-                  e.target.value as "cash" | "transfer" | "card" | "e_wallet"
-                )
-              }
-              className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs outline-none"
-            >
-              <option value="transfer">Chuyển khoản ngân hàng</option>
-              <option value="cash">Tiền mặt tại quầy</option>
-              <option value="e_wallet">Ví điện tử / Ví sàn TMĐT</option>
-              <option value="card">Hoàn thẻ POS</option>
-            </select>
-          </label>
-
-          <label className="font-medium text-slate-600">
-            Lý do trả hàng
-            <input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-xs outline-none"
-            />
-          </label>
-        </div>
-
-        <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-          <input
-            type="checkbox"
-            checked={restock}
-            onChange={(e) => setRestock(e.target.checked)}
-            className="h-4 w-4 rounded accent-[#16866f]"
-          />
-          <span>
-            Nhập lại hàng trả vào tồn kho khả dụng (Restock vào kho chi nhánh)
-          </span>
-        </label>
-
-        <div className="mt-4 flex items-center justify-between rounded-xl bg-amber-50/80 px-4 py-3 text-xs">
-          <span className="font-medium text-amber-900">
-            Tổng tiền hoàn trả cho khách:
-          </span>
-          <span className="text-base font-bold text-amber-800">
-            {refundTotal.toLocaleString("vi-VN")} ₫
-          </span>
-        </div>
-
-        {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
-
-        <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Hủy
-          </Button>
-          <Button
-            type="submit"
-            disabled={pending}
-            className="gap-1.5 bg-amber-600 text-white hover:bg-amber-700"
-          >
-            <RotateCcw size={14} />
-            {pending ? "Đang xử lý..." : "Xác nhận Trả hàng & Hoàn tiền"}
-          </Button>
-        </div>
-      </form>
-    </div>
-  )
-}
-
 function OrderHistoryModal({
   order,
   isDemo,
@@ -2279,6 +2063,25 @@ function OrderPaymentModal({
   )
 }
 
+const PAYMENT_STATUS_LABEL: Record<string, string> = {
+  unpaid: "Chưa thanh toán",
+  partially_paid: "Thanh toán một phần",
+  paid: "Đã thanh toán",
+  refunded: "Đã hoàn tiền",
+  unreconciled: "Chưa đối soát"
+}
+
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  cash: "Tiền mặt",
+  transfer: "Chuyển khoản",
+  card: "Thẻ",
+  e_wallet: "Ví điện tử",
+  cod: "COD",
+  marketplace: "Sàn thanh toán"
+}
+
+const paymentMethodLabel = (method: string) => PAYMENT_METHOD_LABEL[method.toLowerCase()] ?? method
+
 function OrderDetails({
   order,
   details,
@@ -2292,6 +2095,7 @@ function OrderDetails({
   onConfirm,
   onOpenReturn,
   onComplete,
+  onReturnsChanged,
   busy
 }: {
   order: OrderRow
@@ -2306,11 +2110,12 @@ function OrderDetails({
   onConfirm: () => void
   onOpenReturn: () => void
   onComplete: () => void
+  onReturnsChanged: () => Promise<void>
   busy: boolean
 }) {
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-[#163d36]/30 p-4 pt-16 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-[#163d36]/30 p-4 pt-16 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
     >
@@ -2364,7 +2169,7 @@ function OrderDetails({
           <div>
             <span className="text-xs text-slate-400">Thanh toán</span>
             <p className="font-semibold text-[#16866f]">
-              {order.paymentMethod || "COD"}
+              {paymentMethodLabel(order.paymentMethod || "COD")}
             </p>
           </div>
           <div>
@@ -2424,7 +2229,7 @@ function OrderDetails({
           <section className="mt-4 rounded-xl border border-slate-200 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs text-slate-600">
-                <span>Thanh toán: <b className="text-slate-900">{details.paymentStatus ?? "—"}</b></span>
+                <span>Thanh toán: <b className="text-slate-900">{PAYMENT_STATUS_LABEL[details.paymentStatus ?? ""] ?? details.paymentStatus ?? "—"}</b></span>
                 <span className="ml-3">Đã thu: <b>{(details.paidAmount ?? 0).toLocaleString("vi-VN")} ₫</b></span>
                 <span className="ml-3">Còn lại: <b>{(details.dueAmount ?? 0).toLocaleString("vi-VN")} ₫</b></span>
               </div>
@@ -2436,7 +2241,7 @@ function OrderDetails({
               <div className="mt-3 space-y-1 border-t border-slate-100 pt-2">
                 {details.payments?.map((payment) => (
                   <div key={payment.id} className="flex justify-between gap-3 text-xs text-slate-600">
-                    <span>{payment.method} · {new Date(payment.paidAt).toLocaleString("vi-VN")}</span>
+                    <span>{paymentMethodLabel(payment.method)} · {new Date(payment.paidAt).toLocaleString("vi-VN")}</span>
                     <b className={payment.amount < 0 ? "text-amber-700" : "text-slate-800"}>{payment.amount.toLocaleString("vi-VN")} ₫</b>
                   </div>
                 ))}
@@ -2445,6 +2250,8 @@ function OrderDetails({
           </section>
         )}
 
+        {details && <OrderReturnsSection orderId={details.id} onChanged={onReturnsChanged} />}
+
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={onPrintReceipt} className="gap-1.5 rounded-xl">{"In h\u00f3a \u0111\u01a1n"}</Button>
@@ -2452,7 +2259,7 @@ function OrderDetails({
             {details && (details.dueAmount ?? 0) > 0 && (
               <Button type="button" variant="outline" size="sm" onClick={onOpenPayment} className="gap-1.5 rounded-xl text-[#16866f]">{"Ghi nh\u1eadn thanh to\u00e1n"}</Button>
             )}
-            {details && (details.paidAmount ?? 0) > 0 && (
+            {details && (details.paidAmount ?? 0) > 0 && details.paymentStatus !== "refunded" && (
               <Button type="button" variant="outline" size="sm" onClick={onOpenRefund} className="gap-1.5 rounded-xl text-amber-700">{"Ho\u00e0n ti\u1ec1n"}</Button>
             )}
             {canDo(order, "confirm") && (
@@ -2500,7 +2307,7 @@ function OrderDetails({
                 disabled={busy}
                 className="gap-1.5 rounded-xl text-amber-700"
               >
-                <RotateCcw size={14} /> Đổi trả / Hoàn tiền
+                <RotateCcw size={14} /> Trả hàng
               </Button>
             )}
           </div>
