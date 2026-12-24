@@ -537,6 +537,11 @@ export const disconnectChannelConnection = async (connectionId: string) => {
   return data
 }
 
+/** Takes a disconnected shop out of the list; its order history and SKU matches are kept */
+export const removeChannelConnection = async (connectionId: string) => {
+  await gatewayClient.post(`${BASE_PATH}/connections/${connectionId}/remove`)
+}
+
 // ============================================================================
 // 2. MANUAL SYNCHRONIZATION TRIGGERS (ORDERS, INVENTORY, PRODUCTS)
 // ============================================================================

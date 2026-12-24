@@ -35,6 +35,7 @@ import {
   createSkuMapping,
   deleteSkuMapping,
   disconnectChannelConnection,
+  removeChannelConnection,
   executeReconciliationRun,
   getChannelConnectionHealth,
   getIntegrationHealth,
@@ -689,6 +690,25 @@ export function ChannelsPage() {
     )
       return
     await handleDisconnect(conn)
+  }
+
+  const handleRemove = async (conn: ChannelConnection) => {
+    if (
+      !window.confirm(
+        `Xóa ${conn.shopName} khỏi danh sách kết nối? Lịch sử đơn hàng và ghép SKU vẫn được giữ.`
+      )
+    )
+      return
+    setErrorMessage("")
+    await actionMutation.mutateAsync(async () => {
+      if (isDemo) {
+        setDemoConnections((prev) => prev.filter((c) => c.id !== conn.id))
+      } else {
+        await removeChannelConnection(conn.id)
+        await refreshAll()
+      }
+      setMessage(`Đã xóa ${conn.shopName} khỏi danh sách.`)
+    })
   }
 
   const handleTriggerOrderSync = async (input: TriggerConnectionSyncInput) => {
@@ -1665,6 +1685,19 @@ export function ChannelsPage() {
                                   </Button>
                                 )}
                               </>
+                            )}
+
+                            {conn.status === "DISCONNECTED" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={actionMutation.isPending}
+                                onClick={() => handleRemove(conn)}
+                                className="h-8 gap-1.5 text-xs text-red-600 hover:text-red-700"
+                              >
+                                <Trash2 size={13} /> Xóa
+                              </Button>
                             )}
 
                             <Button
