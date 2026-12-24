@@ -43,6 +43,77 @@ describe("Tổng quan tồn kho", () => {
   })
   afterEach(cleanup)
 
+  it("filters the warehouse directory by branch and hides stock controls and metrics", async () => {
+    route.tab = "warehouses"
+    vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), branch("B")] })
+    vi.mocked(listActiveVariants).mockResolvedValue([])
+    const rows: Warehouse[] = [
+      warehouse("A1", "A", true),
+      warehouse("B1", "B", true),
+      { ...warehouse("CENTRAL", "", false), branchId: null, kind: "CENTRAL" }
+    ]
+    vi.mocked(gatewayClient.get).mockImplementation(async (url) => {
+      if (url.endsWith("/warehouses")) return { data: rows } as never
+      return { data: {} } as never
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><InventoryPage /></QueryClientProvider>)
+
+    await screen.findByRole("row", { name: /A1/ })
+    const branchFilter = screen.getByRole<HTMLSelectElement>("combobox", { name: "Lọc kho theo chi nhánh" })
+    expect(screen.queryByRole("combobox", { name: /Kho thao tác/ })).toBeNull()
+    expect(screen.queryByText("Tồn thực tế")).toBeNull()
+
+    fireEvent.change(branchFilter, { target: { value: "B" } })
+    expect(await screen.findByRole("row", { name: /B1/ })).toBeVisible()
+    expect(screen.queryByRole("row", { name: /A1/ })).toBeNull()
+
+    fireEvent.change(branchFilter, { target: { value: "unassigned-warehouses" } })
+    expect(await screen.findByRole("row", { name: /CENTRAL/ })).toBeVisible()
+    expect(screen.queryByRole("row", { name: /B1/ })).toBeNull()
+  })
+
+  it("creates branch warehouses with an active branch and normalized code", async () => {
+    route.tab = "warehouses"
+    vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), { ...branch("OLD"), status: "inactive" }] })
+    vi.mocked(listActiveVariants).mockResolvedValue([])
+    vi.mocked(gatewayClient.get).mockImplementation(async (url) => {
+      if (url.endsWith("/warehouses")) return { data: [warehouse("A1", "A", true)] } as never
+      return { data: {} } as never
+    })
+    const post = vi.mocked(gatewayClient.post)
+    post.mockResolvedValue({ data: {} } as never)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><InventoryPage /></QueryClientProvider>)
+
+    fireEvent.click(await screen.findByRole("button", { name: "Thêm kho" }))
+    fireEvent.change(screen.getByLabelText("Mã kho *"), { target: { value: " wh-new " } })
+    fireEvent.change(screen.getByLabelText("Tên kho *"), { target: { value: "Kho mới" } })
+    const branchSelect = screen.getByLabelText("Chi nhánh *")
+    expect(within(branchSelect).queryByRole("option", { name: "OLD" })).toBeNull()
+    fireEvent.change(branchSelect, { target: { value: "A" } })
+    fireEvent.click(screen.getByRole("button", { name: "Tạo kho" }))
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith(
+      "/inventory/api/v1/warehouses",
+      expect.objectContaining({ code: "WH-NEW", name: "Kho mới", kind: "BRANCH", branchId: "A" })
+    ))
+
+    fireEvent.click(await screen.findByRole("button", { name: "Thêm kho" }))
+    fireEvent.change(screen.getByLabelText("Mã kho *"), { target: { value: "WH-CENTRAL" } })
+    fireEvent.change(screen.getByLabelText("Tên kho *"), { target: { value: "Kho trung tâm" } })
+    fireEvent.change(screen.getByLabelText("Loại kho"), { target: { value: "CENTRAL" } })
+    expect(screen.queryByLabelText("Chi nhánh *")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Tạo kho" }))
+
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith(
+      "/inventory/api/v1/warehouses",
+      expect.objectContaining({ code: "WH-CENTRAL", name: "Kho trung tâm", kind: "CENTRAL", branchId: null })
+    ))
+  })
+
   it("uses the selected warehouse for balances, metrics and CSV and opens cross-warehouse SKU details", async () => {
     vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), branch("B"), branch("C")] })
     vi.mocked(listActiveVariants).mockResolvedValue([])
@@ -637,6 +708,199 @@ describe("Tổng quan tồn kho", () => {
         items: [expect.objectContaining({ skuId: receiptVariant.variantId, qty: "2.000" })]
       }),
       expect.objectContaining({ headers: expect.objectContaining({ "Idempotency-Key": expect.any(String) }) })
+    ))
+  })
+
+  it("scopes issues to the selected branch warehouse and uses it in the create form", async () => {
+    route.tab = "issues"
+    vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), branch("B")] })
+    const issueVariant = variant("issue-sku", "SKU-ISSUE", "Sản phẩm xuất kho")
+    vi.mocked(listActiveVariants).mockResolvedValue([issueVariant])
+    const issueWarehouses = [
+      warehouse("A1", "A", true),
+      warehouse("A2", "A", false),
+      warehouse("B1", "B", true)
+    ]
+    const get = vi.mocked(gatewayClient.get)
+    const post = vi.mocked(gatewayClient.post)
+    post.mockResolvedValue({ data: {} } as never)
+    get.mockImplementation(async (url, config) => {
+      if (url.endsWith("/warehouses")) {
+        const branchId = config?.params?.branchId
+        return {
+          data: branchId
+            ? issueWarehouses.filter((item) => item.branchId === branchId)
+            : issueWarehouses
+        }
+      }
+      if (url.endsWith("/stock-issues")) return { data: [] }
+      if (url.endsWith("/stock/summary")) {
+        return {
+          data: {
+            branchId: null,
+            skuCount: 0,
+            onHand: 0,
+            reserved: 0,
+            available: 0,
+            belowMinCount: 0,
+            outOfStockCount: 0,
+            stockValue: 0
+          }
+        }
+      }
+      throw new Error(`Unexpected issue request: ${url}`)
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><InventoryPage /></QueryClientProvider>)
+
+    const branchSelect = screen.getByRole("combobox", { name: /Chi nhánh/ })
+    const warehouseSelect = screen.getByRole("combobox", { name: /Kho thao tác/ })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("A1"))
+    expect(screen.queryByText("Tồn thực tế", { selector: "p" })).toBeNull()
+    fireEvent.change(branchSelect, { target: { value: "B" } })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("B1"))
+    expect(within(warehouseSelect).queryByRole("option", { name: /A1/ })).toBeNull()
+
+    await waitFor(() => expect(get).toHaveBeenCalledWith(
+      "/inventory/api/v1/stock-issues",
+      withParams({ warehouseId: "B1" })
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Tạo phiếu xuất" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).queryByRole("combobox", { name: "Kho *" })).toBeNull()
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Sản phẩm #1" }), {
+      target: { value: "SKU-ISSUE" }
+    })
+    fireEvent.click(within(dialog).getByRole("option", { name: /Sản phẩm xuất kho.*SKU-ISSUE/ }))
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /Số lượng/ }), {
+      target: { value: "2" }
+    })
+    fireEvent.submit(dialog.querySelector("form")!)
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith(
+      "/inventory/api/v1/stock-issues",
+      expect.objectContaining({
+        warehouseId: "B1",
+        items: [expect.objectContaining({ skuId: issueVariant.variantId, qty: "2.000" })]
+      }),
+      expect.objectContaining({ headers: expect.objectContaining({ "Idempotency-Key": expect.any(String) }) })
+    ))
+  })
+
+  it("scopes transfers to the selected branch warehouse and keeps cross-branch destinations", async () => {
+    route.tab = "transfers"
+    vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), branch("B")] })
+    const transferVariant = variant("transfer-sku", "SKU-TRANSFER", "Sản phẩm chuyển kho")
+    vi.mocked(listActiveVariants).mockResolvedValue([transferVariant])
+    const transferWarehouses = [
+      warehouse("A1", "A", true),
+      warehouse("A2", "A", false),
+      warehouse("B1", "B", true)
+    ]
+    const get = vi.mocked(gatewayClient.get)
+    const post = vi.mocked(gatewayClient.post)
+    post.mockResolvedValue({ data: {} } as never)
+    get.mockImplementation(async (url, config) => {
+      if (url.endsWith("/warehouses")) {
+        const branchId = config?.params?.branchId
+        return {
+          data: branchId
+            ? transferWarehouses.filter((item) => item.branchId === branchId)
+            : transferWarehouses
+        }
+      }
+      if (url.endsWith("/stock-transfers")) return { data: [] }
+      throw new Error(`Unexpected transfer request: ${url}`)
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><InventoryPage /></QueryClientProvider>)
+
+    const branchSelect = screen.getByRole("combobox", { name: /Chi nhánh/ })
+    const warehouseSelect = screen.getByRole("combobox", { name: /Kho thao tác/ })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("A1"))
+    expect(screen.queryByText("Tồn thực tế", { selector: "p" })).toBeNull()
+    fireEvent.change(branchSelect, { target: { value: "B" } })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("B1"))
+    expect(within(warehouseSelect).queryByRole("option", { name: /A1/ })).toBeNull()
+    await waitFor(() => expect(get).toHaveBeenCalledWith(
+      "/inventory/api/v1/stock-transfers",
+      withParams({ warehouseId: "B1" })
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Tạo phiếu chuyển" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).queryByRole("combobox", { name: "Kho xuất *" })).toBeNull()
+    const destination = within(dialog).getByRole("combobox", { name: "Kho nhận *" })
+    expect(within(destination).getByRole("option", { name: /A2/ })).toBeVisible()
+    expect(within(destination).queryByRole("option", { name: /B1/ })).toBeNull()
+    fireEvent.change(destination, { target: { value: "A2" } })
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Sản phẩm #1" }), {
+      target: { value: "SKU-TRANSFER" }
+    })
+    fireEvent.click(within(dialog).getByRole("option", { name: /Sản phẩm chuyển kho.*SKU-TRANSFER/ }))
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /Số lượng/ }), {
+      target: { value: "3" }
+    })
+    fireEvent.submit(dialog.querySelector("form")!)
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith(
+      "/inventory/api/v1/stock-transfers",
+      expect.objectContaining({
+        fromWarehouseId: "B1",
+        toWarehouseId: "A2",
+        items: [expect.objectContaining({ skuId: transferVariant.variantId, qty: "3.000" })]
+      })
+    ))
+  })
+
+  it("scopes stocktakes and creates the count document for the selected branch warehouse", async () => {
+    route.tab = "stocktakes"
+    vi.mocked(listBranches).mockResolvedValue({ data: [branch("A"), branch("B")] })
+    vi.mocked(listActiveVariants).mockResolvedValue([])
+    const stocktakeWarehouses = [
+      warehouse("A1", "A", true),
+      warehouse("B1", "B", true)
+    ]
+    const get = vi.mocked(gatewayClient.get)
+    const post = vi.mocked(gatewayClient.post)
+    post.mockResolvedValue({ data: {} } as never)
+    get.mockImplementation(async (url, config) => {
+      if (url.endsWith("/warehouses")) {
+        const branchId = config?.params?.branchId
+        return {
+          data: branchId
+            ? stocktakeWarehouses.filter((item) => item.branchId === branchId)
+            : stocktakeWarehouses
+        }
+      }
+      if (url.endsWith("/stocktakes")) return { data: [] }
+      throw new Error(`Unexpected stocktake request: ${url}`)
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><InventoryPage /></QueryClientProvider>)
+
+    const branchSelect = screen.getByRole("combobox", { name: /Chi nhánh/ })
+    const warehouseSelect = screen.getByRole("combobox", { name: /Kho thao tác/ })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("A1"))
+    expect(screen.queryByText("Tồn thực tế", { selector: "p" })).toBeNull()
+    fireEvent.change(branchSelect, { target: { value: "B" } })
+    await waitFor(() => expect(warehouseSelect).toHaveValue("B1"))
+    await waitFor(() => expect(get).toHaveBeenCalledWith(
+      "/inventory/api/v1/stocktakes",
+      withParams({ warehouseId: "B1" })
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Tạo phiếu kiểm" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).queryByRole("combobox", { name: "Kho *" })).toBeNull()
+    fireEvent.submit(dialog.querySelector("form")!)
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith(
+      "/inventory/api/v1/stocktakes",
+      expect.objectContaining({ warehouseId: "B1" })
     ))
   })
 })
