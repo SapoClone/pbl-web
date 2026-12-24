@@ -1,3 +1,4 @@
+import type { ProductStock } from "@/features/products/productStock"
 import type { LucideIcon } from "lucide-react"
 
 export type DashboardSection = "overview" | "products" | "inventory" | "orders" | "pos" | "promotions" | "channels" | "customers" | "suppliers" | "staff" | "reports"
@@ -38,7 +39,11 @@ export type Product = {
   imageUrls?: string[]
   variantCount?: number
   lazadaSkuCount?: number
-  shopeeSkuCount?: number
+  wooSkuCount?: number
+  /** Lowest and highest price of the variants on sale */
+  priceRange?: [number, number]
+  /** null: unknown (request failed, a combo, or a product without variants), never "0" */
+  stockInfo?: ProductStock | null
   stock: number
   price: string
   state: "Đang bán" | "Ngừng kinh doanh" | "Sắp hết hàng" | "Hết hàng" | "Lưu nháp" | "Đã lưu trữ"

@@ -26,6 +26,16 @@ export const listStockLevels = async (branchId?: string, filter: { level?: Stock
   return data
 }
 export const listStock = listStockLevels
+/** Every stock row: `listStockLevels` stops at the first 100. */
+export const listAllStockLevels = async (): Promise<StockLevel[]> => {
+  const getPage = async (page: number) =>
+    (await gatewayClient.get<Page<StockLevel>>(`${INVENTORY}/stock-levels`, { params: { page, limit: 100, sort: "name", order: "asc" } })).data
+  const first = await getPage(1)
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, first.pagination.totalPages - 1) }, (_, index) => getPage(index + 2))
+  )
+  return [first, ...rest].flatMap((page) => page.data)
+}
 export const getStockSummary = async (branchId?: string) => (await gatewayClient.get<StockSummary>(`${INVENTORY}/stock/summary`, { params: branchId ? { branchId } : undefined })).data
 export const listWarehouses = async (branchId?: string) => (await gatewayClient.get<Warehouse[]>(`${INVENTORY}/warehouses`, { params: branchId ? { branchId } : undefined })).data
 export const createWarehouse = async (input: { code: string; name: string; kind: Warehouse["kind"]; branchId?: string | null; isDefault?: boolean; address?: string }) => (await gatewayClient.post<Warehouse>(`${INVENTORY}/warehouses`, input)).data
