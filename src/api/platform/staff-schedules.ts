@@ -56,6 +56,12 @@ export const getOnDuty = async (params: { branchId?: string; at?: string } = {})
   return data
 }
 
+/** The signed-in member's own shifts running now; any member may ask */
+export const getMyShiftsNow = async (branchId: string) => {
+  const { data } = await axiosClient.get<{ data: StaffSchedule[] }>("/staff-schedules/on-duty/me", { params: { branchId } })
+  return data.data
+}
+
 /** One row is created per weekday */
 export const createStaffSchedule = async (input: CreateStaffScheduleInput) => {
   const { data } = await axiosClient.post<{ data: StaffSchedule[] }>("/staff-schedules", input)

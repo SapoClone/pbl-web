@@ -1,3 +1,5 @@
+import { getMyAccount } from "@/api/platform/account"
+import { getMyShiftsNow } from "@/api/platform/staff-schedules"
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import {
   Barcode,
@@ -1414,6 +1416,22 @@ function PosShiftModal({
 
   const isOpen = activeShift?.status === "OPEN"
 
+  // D28: an unscheduled seller is warned and confirms who they are; selling is never blocked
+  const canCheckSchedule = !isDemo && !isOpen && Boolean(branchId)
+  const myShifts = useQuery({
+    queryKey: ["my-shifts-now", branchId],
+    queryFn: () => getMyShiftsNow(branchId),
+    enabled: canCheckSchedule,
+    retry: false
+  })
+  const unscheduled = canCheckSchedule && myShifts.data?.length === 0
+  const me = useQuery({
+    queryKey: ["my-account"],
+    queryFn: getMyAccount,
+    enabled: unscheduled,
+    retry: false
+  })
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError("")
@@ -1508,6 +1526,20 @@ function PosShiftModal({
         <div className="mt-4 space-y-4 text-xs">
           {!isOpen ? (
             <>
+              {unscheduled && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-800">
+                  <p className="font-semibold">
+                    Bạn không có lịch trực ở chi nhánh này vào lúc này.
+                  </p>
+                  <p className="mt-1">
+                    Người bán: {me.data ? [me.data.name, me.data.email].filter(Boolean).join(" · ") : "…"}
+                  </p>
+                  <label className="mt-2 flex items-center gap-2 font-medium">
+                    <input type="checkbox" required />
+                    Tôi xác nhận là người bán hàng của ca này
+                  </label>
+                </div>
+              )}
               <label className="block font-medium text-slate-600">
                 Mã máy thu ngân (Register)
                 <input
