@@ -139,7 +139,7 @@ export type ChannelConnectionHealth = {
 export type CreateChannelConnectionInput = {
   provider: MarketplaceProvider
   branchId: string
-  warehouseId?: string
+  warehouseId: string
   externalShopId?: string
   shopName?: string
   safetyStockBuffer?: number
@@ -153,7 +153,7 @@ export type CreateChannelConnectionInput = {
 
 export type UpdateChannelConnectionInput = {
   shopName?: string
-  warehouseId?: string | null
+  warehouseId?: string
   safetyStockBuffer?: number
   stockAllocationPercent?: number
   autoSyncInventory?: boolean
