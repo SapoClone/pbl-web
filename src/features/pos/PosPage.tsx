@@ -23,6 +23,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { getPriceListById, listPriceLists } from "@/api/catalog/pricing"
 import { listActiveVariants } from "@/api/catalog/variants"
 import { listStock } from "@/api/inventory/stock"
 import { listBranches } from "@/api/platform/branches"
@@ -193,7 +194,6 @@ export function PosPage() {
     )
   }
 
-  const cart = currentTab.cart
   const customerName = currentTab.customerName
   const paymentMethod = currentTab.paymentMethod
 
@@ -242,6 +242,25 @@ export function PosPage() {
     queryFn: listActiveVariants,
     enabled: !isDemo
   })
+
+  // the branch's own prices, by the rule checkout applies: its active price list, inside its dates
+  const branchPricesQuery = useQuery({
+    queryKey: ["pos-branch-prices", selectedBranchId],
+    queryFn: async () => {
+      const today = new Date().toISOString().slice(0, 10)
+      const list = (await listPriceLists()).find(
+        (l) =>
+          l.status === "ACTIVE" &&
+          l.branchIds.includes(selectedBranchId) &&
+          (!l.startDate || l.startDate <= today) &&
+          (!l.endDate || l.endDate >= today)
+      )
+      const items = list ? ((await getPriceListById(list.id)).items ?? []) : []
+      return new Map(items.map((item) => [item.variantId, item.price]))
+    },
+    enabled: Boolean(selectedBranchId) && !isDemo
+  })
+  const branchPrices = branchPricesQuery.data
 
   const stockQuery = useQuery({
     queryKey: ["inventory-stock", selectedBranchId],
@@ -306,7 +325,7 @@ export function PosPage() {
           name: displayName,
           barcode: variant.barcode,
           imageUrl: variant.imageUrl,
-          unitPrice: variant.price,
+          unitPrice: branchPrices?.get(variant.variantId) ?? variant.price,
           available:
             stockVal !== undefined
               ? stockVal
@@ -330,6 +349,7 @@ export function PosPage() {
   }, [
     allStockQuery.data?.data,
     availabilityBySku,
+    branchPrices,
     hasAnyLiveStockRecord,
     isDemo,
     stockQuery.data?.data,
@@ -339,7 +359,13 @@ export function PosPage() {
   // the catalog and the stock are still on their way: a grid of placeholders, never "no product found" or "0/0 SKU"
   const catalogLoading =
     !isDemo &&
-    (variantsQuery.isLoading || allStockQuery.isLoading || stockQuery.isLoading)
+    (variantsQuery.isLoading || allStockQuery.isLoading || stockQuery.isLoading || branchPricesQuery.isLoading)
+
+  // a line keeps no price of its own: it follows the branch it is sold at
+  const cart = currentTab.cart.map((line) => ({
+    ...line,
+    unitPrice: products.find((p) => p.sku === line.sku)?.unitPrice ?? line.unitPrice
+  }))
 
   const visibleProducts = useMemo(
     () =>
@@ -817,6 +843,12 @@ export function PosPage() {
               )}
             </div>
           </div>
+
+          {branchPricesQuery.isError && (
+            <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Không tải được giá riêng của chi nhánh, đang hiện giá chung. Hãy tải lại trang trước khi thu tiền.
+            </p>
+          )}
 
           <div className="mt-5 grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
             {catalogLoading &&
