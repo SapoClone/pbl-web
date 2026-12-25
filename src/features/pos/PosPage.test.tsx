@@ -25,7 +25,8 @@ vi.mock("@/api/sales/orders", async (importOriginal) => {
     listAvailablePosShifts: vi.fn(),
     openPosShift: vi.fn(),
     closePosShift: vi.fn(),
-    posCheckout: vi.fn()
+    posCheckout: vi.fn(),
+    quotePos: vi.fn(async () => ({ lines: [] }))
   }
 })
 
@@ -61,7 +62,14 @@ function renderPos() {
 
 async function addProductAndPay() {
   fireEvent.click(await screen.findByText("Ao thun - M"))
-  fireEvent.click(screen.getByRole("button", { name: /Thanh toán và tạo đơn/ }))
+  await pay()
+}
+
+/** The button is off until the server has priced the cart */
+async function pay() {
+  const button = screen.getByRole("button", { name: /Thanh toán và tạo đơn/ }) as HTMLButtonElement
+  await waitFor(() => expect(button.disabled).toBe(false))
+  fireEvent.click(button)
 }
 
 describe("POS checkout", () => {
@@ -104,7 +112,7 @@ describe("POS checkout", () => {
       expect.objectContaining({
         branchId: "b1",
         shiftId: "sh1",
-        lines: [{ variantId: "v-m", qty: 1 }],
+        lines: [{ variantId: "v-m", qty: 1, expectedUnitPrice: 130000 }],
         paymentMethod: "CASH",
         tenderedCash: 130000
       })
@@ -141,7 +149,7 @@ describe("POS checkout", () => {
     await screen.findByText(/Q01.*Đang mở/)
     fireEvent.click(await screen.findByText("Ao thun - M"))
     fireEvent.click(screen.getByRole("button", { name: /Quẹt thẻ POS/ }))
-    fireEvent.click(screen.getByRole("button", { name: /Thanh toán và tạo đơn/ }))
+    await pay()
     await waitFor(() => expect(ordersApi.posCheckout).toHaveBeenCalledTimes(1))
     const sent = vi.mocked(ordersApi.posCheckout).mock.calls[0][0]
     expect(sent.paymentMethod).toBe("CARD")

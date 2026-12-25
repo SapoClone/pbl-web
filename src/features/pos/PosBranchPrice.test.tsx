@@ -18,7 +18,7 @@ vi.mock("@/api/platform/branches", () => ({ listBranches: vi.fn() }))
 vi.mock("@/api/sales/promotions", () => ({ evaluateCoupon: vi.fn(), listCoupons: vi.fn() }))
 vi.mock("@/api/sales/orders", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/api/sales/orders")>()
-  return { ...original, getActivePosShift: vi.fn(), listAvailablePosShifts: vi.fn(), posCheckout: vi.fn() }
+  return { ...original, getActivePosShift: vi.fn(), listAvailablePosShifts: vi.fn(), posCheckout: vi.fn(), quotePos: vi.fn() }
 })
 
 const list = (patch: object) => ({
@@ -47,7 +47,11 @@ describe("POS branch price", () => {
     vi.mocked(stockApi.listStock).mockResolvedValue({ data: [{ sku: "AO-M", name: "Ao thun (M)", available: 20 }] } as never)
     vi.mocked(promotionsApi.listCoupons).mockResolvedValue([])
     vi.mocked(ordersApi.getActivePosShift).mockResolvedValue(null)
-    vi.mocked(ordersApi.listAvailablePosShifts).mockResolvedValue([])
+    vi.mocked(ordersApi.listAvailablePosShifts).mockResolvedValue([{ id: "s1", status: "OPEN", register: { code: "REG-01" } }] as never)
+    vi.mocked(ordersApi.quotePos).mockImplementation(async ({ branchId }) => ({
+      lines: [{ variantId: "v-m", unitPrice: branchId === "b2" ? 199000 : 130000 }]
+    }))
+    vi.mocked(ordersApi.posCheckout).mockResolvedValue({ orderCode: "DH1" } as never)
     vi.mocked(pricingApi.listPriceLists).mockResolvedValue([list({})] as never)
     vi.mocked(pricingApi.getPriceListById).mockResolvedValue(list({ items: [{ variantId: "v-m", price: 199000 }] }) as never)
   })
@@ -97,5 +101,31 @@ describe("POS branch price", () => {
     vi.mocked(pricingApi.listPriceLists).mockRejectedValue(new Error("boom"))
     renderPos()
     expect(await screen.findByText(/Không tải được giá riêng của chi nhánh/)).toBeTruthy()
+  })
+
+  const payButton = () => screen.getByRole("button", { name: /Thanh toán và tạo đơn/ }) as HTMLButtonElement
+
+  it("takes the cart price from the server's quote and sends it as the expected price", async () => {
+    // e.g. a default price list: only the server knows this price
+    vi.mocked(ordersApi.quotePos).mockResolvedValue({ lines: [{ variantId: "v-m", unitPrice: 150000 }] })
+    renderPos()
+    fireEvent.click(await screen.findByText("Ao thun - M"))
+    await waitFor(() => expect(payButton().textContent).toContain("150.000"))
+    fireEvent.click(payButton())
+    await waitFor(() => expect(ordersApi.posCheckout).toHaveBeenCalled())
+    expect(vi.mocked(ordersApi.posCheckout).mock.calls[0][0].lines).toEqual([
+      { variantId: "v-m", qty: 1, expectedUnitPrice: 150000 }
+    ])
+  })
+
+  it.each([
+    ["is still loading", () => new Promise<never>(() => {})],
+    ["failed", () => Promise.reject(new Error("boom"))]
+  ])("cannot take payment while the quote %s", async (_, answer) => {
+    vi.mocked(ordersApi.quotePos).mockImplementation(answer)
+    renderPos()
+    fireEvent.click(await screen.findByText("Ao thun - M"))
+    await waitFor(() => expect(ordersApi.quotePos).toHaveBeenCalled())
+    expect(payButton().disabled).toBe(true)
   })
 })
