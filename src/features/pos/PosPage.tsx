@@ -19,9 +19,11 @@ import {
   Wallet,
   X
 } from "lucide-react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { apiErrorCode } from "@/api/error-code"
+import { resolveVariantPrice } from "@/api/catalog/pricing"
 import { listActiveVariants } from "@/api/catalog/variants"
 import { listCustomers } from "@/api/customer/customers"
 import { listStock } from "@/api/inventory/stock"
@@ -225,7 +227,6 @@ export function PosPage() {
     )
   }
 
-  const cart = currentTab.cart
   const customerName = currentTab.customerName
   const paymentMethod = currentTab.paymentMethod
 
@@ -362,6 +363,7 @@ export function PosPage() {
     return stockItems
       .filter((s) => Boolean(s.sku))
       .map((s, idx) => ({
+        variantId: s.variantId,
         sku: s.sku!,
         name: s.name ?? s.sku!,
         barcode: s.barcode,
@@ -409,7 +411,55 @@ export function PosPage() {
       ),
     [visibleProducts, safeProductPage]
   )
-  useEffect(() => setProductPage(1), [query, branchId])
+  useEffect(() => setProductPage(1), [query, selectedBranchId])
+
+  const branchPriceTargets = useMemo(() => {
+    const variantIdBySku = new Map(
+      products.flatMap((product) => product.variantId ? [[product.sku, product.variantId] as const] : [])
+    )
+    const targets = new Map<string, string>()
+    for (const item of [...pagedProducts, ...currentTab.cart]) {
+      const variantId = item.variantId ?? variantIdBySku.get(item.sku)
+      if (variantId) targets.set(item.sku, variantId)
+    }
+    return Array.from(targets, ([sku, variantId]) => ({ sku, variantId }))
+  }, [currentTab.cart, pagedProducts, products])
+  const branchPriceQueries = useQueries({
+    queries: branchPriceTargets.map(({ variantId }) => ({
+      queryKey: ["pos-branch-price", selectedBranchId, variantId],
+      queryFn: () => resolveVariantPrice(variantId, selectedBranchId),
+      enabled: !isDemo && Boolean(selectedBranchId),
+      staleTime: 60_000
+    }))
+  })
+  const branchPriceBySku = new Map<string, number>()
+  const branchPriceQueryBySku = new Map<string, (typeof branchPriceQueries)[number]>()
+  branchPriceTargets.forEach(({ sku }, index) => {
+    const priceQuery = branchPriceQueries[index]
+    branchPriceQueryBySku.set(sku, priceQuery)
+    if (typeof priceQuery.data === "number") branchPriceBySku.set(sku, priceQuery.data)
+  })
+  const cart = currentTab.cart.map((item) => ({
+    ...item,
+    unitPrice: branchPriceBySku.get(item.sku) ?? item.unitPrice
+  }))
+  const cartPricesReady = isDemo || currentTab.cart.every((item) =>
+    typeof branchPriceBySku.get(item.sku) === "number"
+  )
+  const cartPriceError = currentTab.cart.some((item) =>
+    branchPriceQueryBySku.get(item.sku)?.isError
+  )
+  const failedPriceTargets = branchPriceTargets.flatMap(({ sku }) => {
+    const priceQuery = branchPriceQueryBySku.get(sku)
+    if (!priceQuery?.isError) return []
+    const errorCode = apiErrorCode(priceQuery.error)
+    return [errorCode ? `${sku} (${errorCode})` : sku]
+  })
+  const retryBranchPrices = () => {
+    branchPriceQueries
+      .filter((priceQuery) => priceQuery.isError)
+      .forEach((priceQuery) => { void priceQuery.refetch() })
+  }
 
   const subtotal = cart.reduce(
     (sum, item) => sum + item.unitPrice * item.quantity,
@@ -546,6 +596,11 @@ export function PosPage() {
     setError("")
     setSuccess("")
     const product = products.find((item) => item.sku === sku)
+    const unitPrice = isDemo ? product?.unitPrice : branchPriceBySku.get(sku)
+    if (unitPrice === undefined) {
+      setError("Chưa tải được giá của sản phẩm tại chi nhánh này. Vui lòng thử lại.")
+      return
+    }
     if (!product || product.available < 1) {
       setError("Sản phẩm đã hết tồn khả dụng tại chi nhánh này.")
       return
@@ -569,7 +624,7 @@ export function PosPage() {
             name: product.name,
             imageUrl: product.imageUrl,
             quantity: 1,
-            unitPrice: product.unitPrice,
+            unitPrice,
             available: product.available
           }
         ]
@@ -863,7 +918,19 @@ export function PosPage() {
                   <Skeleton className="mt-3 h-5 w-20" />
                 </div>
               ))}
-            {!catalogLoading && pagedProducts.map((product) => {
+            {!isDemo && pagedProducts.some((product) => branchPriceQueryBySku.get(product.sku)?.isError) && (
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2 xl:col-span-3">
+                Không tải được giá theo chi nhánh: {failedPriceTargets.join(", ")}.{" "}
+                <button type="button" onClick={retryBranchPrices} className="font-semibold underline">Thử lại</button>
+              </p>
+            )}
+            {!catalogLoading && pagedProducts.map((baseProduct) => {
+              const priceQuery = branchPriceQueryBySku.get(baseProduct.sku)
+              const priceLoading = !isDemo && typeof branchPriceBySku.get(baseProduct.sku) !== "number" && !priceQuery?.isError
+              const product = {
+                ...baseProduct,
+                unitPrice: branchPriceBySku.get(baseProduct.sku) ?? baseProduct.unitPrice
+              }
               const inCartQty =
                 cart.find((c) => c.sku === product.sku)?.quantity ?? 0
               return (
@@ -871,7 +938,7 @@ export function PosPage() {
                   type="button"
                   key={product.sku}
                   onClick={() => addToCart(product.sku)}
-                  disabled={product.available < 1}
+                  disabled={product.available < 1 || priceLoading || Boolean(priceQuery?.isError)}
                   className={`group relative flex flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-200 ${
                     inCartQty > 0
                       ? "shadow-xs border-[#16866f]/50 bg-gradient-to-br from-[#f2faf6] to-white"
@@ -916,7 +983,7 @@ export function PosPage() {
 
                   <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
                     <span className="text-sm font-bold text-[#16866f]">
-                      {money(product.unitPrice)}
+                      {priceLoading ? "Đang tải giá..." : priceQuery?.isError ? "Không tải được giá" : money(product.unitPrice)}
                     </span>
                     <div className="flex items-center gap-2">
                       {inCartQty > 0 && (
@@ -1287,6 +1354,14 @@ export function PosPage() {
               </div>
             )}
 
+            {!isDemo && cart.length > 0 && !cartPricesReady && (
+              <p role={cartPriceError ? "alert" : "status"} className={`mt-2 rounded-lg p-2 text-xs ${cartPriceError ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}>
+                {cartPriceError
+                  ? <>Không tải được giá của chi nhánh hiện tại ({failedPriceTargets.join(", ")}). Không thể thanh toán.{" "}<button type="button" onClick={retryBranchPrices} className="font-semibold underline">Thử lại</button></>
+                  : "Đang cập nhật giá theo chi nhánh..."}
+              </p>
+            )}
+
             {/* Summary Totals Box */}
             <div className="mt-3.5 rounded-xl bg-[#f4fbf8] p-3.5">
               <div className="flex justify-between text-xs text-slate-500">
@@ -1330,7 +1405,7 @@ export function PosPage() {
 
             <button
               type="submit"
-              disabled={orderMutation.isPending || !cart.length}
+              disabled={orderMutation.isPending || !cart.length || !cartPricesReady}
               className="mt-3.5 h-12 w-full rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] text-sm font-bold text-white shadow-[0_4px_16px_rgba(22,134,111,0.3)] transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_22px_rgba(22,134,111,0.4)] active:scale-[0.98] disabled:transform-none disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
             >
               {orderMutation.isPending

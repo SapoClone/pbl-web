@@ -55,6 +55,14 @@ export const listPriceLists = async (): Promise<PriceListApi[]> => {
   return Array.isArray(data) ? data : []
 }
 
+export const resolveVariantPrice = async (variantId: string, branchId: string) => {
+  const { data } = await gatewayClient.get<{ amount: number }>(
+    `/catalog/api/v1/variants/${variantId}/price`,
+    { params: { branchId } }
+  )
+  return data.amount
+}
+
 export const getPriceListById = async (id: string): Promise<PriceListApi> => {
   const { data } = await gatewayClient.get<PriceListApi>(
     `/catalog/api/v1/price-lists/${id}`

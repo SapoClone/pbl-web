@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import * as pricingApi from "@/api/catalog/pricing"
 import * as variantsApi from "@/api/catalog/variants"
 import * as customersApi from "@/api/customer/customers"
 import * as stockApi from "@/api/inventory/stock"
@@ -9,6 +10,10 @@ import * as ordersApi from "@/api/sales/orders"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { PosPage } from "./PosPage"
 
+vi.mock("@/api/catalog/pricing", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/api/catalog/pricing")>(),
+  resolveVariantPrice: vi.fn()
+}))
 vi.mock("@/api/catalog/variants", () => ({ listActiveVariants: vi.fn() }))
 vi.mock("@/api/customer/customers", () => ({ listCustomers: vi.fn() }))
 vi.mock("@/api/inventory/stock", () => ({ listStock: vi.fn() }))
@@ -74,6 +79,7 @@ describe("POS checkout", () => {
     vi.mocked(customersApi.listCustomers).mockResolvedValue({ data: [] } as never)
     vi.mocked(ordersApi.getActivePosShift).mockResolvedValue(null)
     vi.mocked(ordersApi.listAvailablePosShifts).mockResolvedValue([])
+    vi.mocked(pricingApi.resolveVariantPrice).mockResolvedValue(130000)
     vi.mocked(ordersApi.posCheckout).mockResolvedValue({
       checkoutId: "c1",
       orderId: "o1",
@@ -104,6 +110,28 @@ describe("POS checkout", () => {
       })
     )
     expect((await screen.findAllByText(/HD-1/)).length).toBeGreaterThan(0)
+  })
+
+  it("shows and reprices the POS cart using the selected branch's prices", async () => {
+    vi.mocked(branchesApi.listBranches).mockResolvedValue({
+      data: [
+        { id: "b1", name: "Chi nhánh chính", code: "CN01" },
+        { id: "b2", name: "Chi nhánh phụ", code: "CN02" }
+      ]
+    } as never)
+    vi.mocked(pricingApi.resolveVariantPrice).mockImplementation(async (_variantId, branchId) =>
+      branchId === "b1" ? 90000 : 110000
+    )
+
+    renderPos()
+    await screen.findByText("90.000 ₫")
+    fireEvent.click(screen.getByText("Ao thun - M"))
+    expect(await screen.findByRole("button", { name: /Thanh toán và tạo đơn \(90\.000 ₫\)/ })).toBeEnabled()
+
+    fireEvent.change(screen.getByDisplayValue("Chi nhánh chính"), { target: { value: "b2" } })
+    await waitFor(() => expect(pricingApi.resolveVariantPrice).toHaveBeenCalledWith("v-m", "b2"))
+    expect(await screen.findByRole("button", { name: /Thanh toán và tạo đơn \(110\.000 ₫\)/ })).toBeEnabled()
+    expect(screen.getAllByText("110.000 ₫").length).toBeGreaterThan(0)
   })
 
   it("sells into another cashier's open shift when the cashier has none (the drawer is shared)", async () => {
