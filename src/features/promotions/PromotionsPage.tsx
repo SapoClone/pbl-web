@@ -57,7 +57,6 @@ type CustomerGroupLite = {
 const CHANNEL_OPTIONS = [
   { value: "POS", label: "POS Tại quầy" },
   { value: "LAZADA", label: "Lazada" },
-  { value: "SHOPEE", label: "Shopee" },
   { value: "TIKTOK", label: "TikTok Shop" },
   { value: "WEBSITE", label: "Website" }
 ] as const
@@ -113,13 +112,13 @@ const DEMO_PROMOTIONS: PromotionApi[] = [
     id: "33333333-3333-4333-8333-333333333303",
     code: "MEGA-CAMPAIGN11",
     name: "Trợ giá Sàn TMĐT 11.11 - Giảm 8%",
-    description: "Đồng bộ voucher chiến dịch Mega Sale trên Lazada & Shopee",
+    description: "Đồng bộ voucher chiến dịch Mega Sale trên Lazada",
     discountType: "PERCENT",
     discountValue: 8,
     minOrderAmount: 199000,
     maxDiscountAmount: 40000,
     branchId: null,
-    channelTypes: ["LAZADA", "SHOPEE"],
+    channelTypes: ["LAZADA"],
     customerGroupIds: [],
     startsAt: "2026-11-01T00:00:00.000Z",
     endsAt: "2026-11-30T23:59:59.000Z",
@@ -136,7 +135,7 @@ const DEMO_PROMOTIONS: PromotionApi[] = [
     minOrderAmount: 350000,
     maxDiscountAmount: null,
     branchId: "11111111-1111-4111-8111-111111111102",
-    channelTypes: ["POS", "SHOPEE"],
+    channelTypes: ["POS"],
     customerGroupIds: [],
     startsAt: "2026-08-01T00:00:00.000Z",
     endsAt: "2026-09-30T23:59:59.000Z",

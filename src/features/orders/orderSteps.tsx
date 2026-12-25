@@ -164,7 +164,6 @@ export type ChannelTab = { id: string; label: string }
 
 const ALL_CHANNEL_TABS: ChannelTab[] = [
   { id: "lazada", label: "Lazada" },
-  { id: "shopee", label: "Shopee" },
   { id: "pos", label: "Tại cửa hàng" },
   { id: "website", label: "Website" }
 ]

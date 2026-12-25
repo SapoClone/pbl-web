@@ -86,7 +86,7 @@ export function OrdersPage() {
         <OrderMetric
           label={
             isDemo
-              ? "Đơn hàng Sàn TMĐT (Lazada/Shopee)"
+              ? "Đơn hàng Sàn TMĐT (Lazada)"
               : "Đơn sàn cần xử lý SKU/Tồn"
           }
           value={isDemo ? demoSummary.marketplace : needsActionCount}

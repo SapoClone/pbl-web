@@ -51,7 +51,7 @@ export function LazadaConnectionModal({
     initiateOAuthAfterCreate: boolean
   ) => Promise<void>
 }) {
-  const [provider, setProvider] = useState<MarketplaceProvider>(defaultProvider)
+  const provider = defaultProvider
   const [authMode, setAuthMode] = useState<"oauth" | "sandbox_token">("oauth")
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "")
   const [warehouseId, setWarehouseId] = useState(() => {
@@ -172,39 +172,6 @@ export function LazadaConnectionModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            {(["LAZADA", "SHOPEE"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setProvider(item)}
-                className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition ${
-                  provider === item
-                    ? "border-[#16866f] bg-[#f2fbf6] text-[#163d36] shadow-sm"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                }`}
-              >
-                <div>
-                  <p className="text-sm font-semibold">
-                    {item === "LAZADA"
-                      ? "Sàn TMĐT Lazada"
-                      : "Sàn TMĐT Shopee"}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    {item === "LAZADA"
-                      ? "Lazada Seller Center (Việt Nam)"
-                      : "Shopee Kênh Người Bán"}
-                  </p>
-                </div>
-                <span
-                  className={`h-3 w-3 rounded-full ${
-                    provider === item ? "bg-[#16866f]" : "bg-slate-200"
-                  }`}
-                />
-              </button>
-            ))}
-          </div>
-
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <p className="text-xs font-semibold text-slate-600">
               Phương thức liên kết tài khoản nhà bán hàng

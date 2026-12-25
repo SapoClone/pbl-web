@@ -35,18 +35,6 @@ export const CHANNEL_PROVIDERS: ChannelProviderInfo[] = [
     autoWebhook: false
   },
   {
-    id: "SHOPEE",
-    name: "Shopee",
-    code: "SHP",
-    badgeClassName: "bg-amber-50 text-amber-700",
-    summary: "Nhận đơn hàng, đẩy tồn kho và ghép SKU; ủy quyền qua OAuth.",
-    supportsOAuth: true,
-    supportsTokenRefresh: true,
-    supportsInventorySync: true,
-    supportsProductSync: true,
-    autoWebhook: false
-  },
-  {
     id: "WOOCOMMERCE",
     name: "WooCommerce",
     code: "WOO",

@@ -1513,7 +1513,7 @@ export function ChannelsPage() {
                   Chưa có kênh bán hàng nào được kết nối.
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Nhấn &ldquo;Thêm kênh&rdquo; để chọn Lazada, Shopee hoặc
+                  Nhấn &ldquo;Thêm kênh&rdquo; để chọn Lazada hoặc
                   WooCommerce và bắt đầu kết nối.
                 </p>
                 <Button
@@ -1941,7 +1941,7 @@ export function ChannelsPage() {
             </div>
             <p className="mt-2 text-xs leading-6 text-slate-500">
               • <strong>Tồn kho trung tâm là nguồn dữ liệu duy nhất:</strong>{" "}
-              Khi phát sinh đơn hàng tại quầy POS hoặc trên Lazada/Shopee, tồn
+              Khi phát sinh đơn hàng tại quầy POS hoặc trên Lazada, tồn
               khả dụng sẽ tự động trừ và đẩy số tồn mới lên tất cả các gian hàng
               đã liên kết.
               <br />• <strong>

@@ -4,7 +4,7 @@ import type { Metric, Order, Product, SectionMeta } from "./dashboard.types"
 export const orders: Order[] = [
   { id: "#OM-1049", externalOrderCode: "LZD-5088776655", customer: "Lê Hoàng Bách", channel: "Lazada", paymentMethod: "COD", fulfillmentStatus: "Chờ đóng gói", total: "840.000đ", status: "Đang xử lý", date: "Hôm nay, 11:15" },
   { id: "#OM-1048", customer: "Nguyễn Minh Anh", channel: "Website", paymentMethod: "Chuyển khoản", fulfillmentStatus: "Đã giao", total: "1.240.000đ", status: "Đã giao", date: "Hôm nay, 10:42" },
-  { id: "#OM-1047", externalOrderCode: "SHP-2611169988", customer: "Trần Hoàng Nam", channel: "Shopee", paymentMethod: "Ví điện tử", fulfillmentStatus: "Đang giao", total: "860.000đ", status: "Đang xử lý", date: "Hôm nay, 09:18" },
+  { id: "#OM-1047", externalOrderCode: "LZD-2611169988", customer: "Trần Hoàng Nam", channel: "Lazada", paymentMethod: "Ví điện tử", fulfillmentStatus: "Đang giao", total: "860.000đ", status: "Đang xử lý", date: "Hôm nay, 09:18" },
   { id: "#OM-1046", customer: "Lê Thu Hà", channel: "Tại cửa hàng", paymentMethod: "Tiền mặt", fulfillmentStatus: "Đã nhận tại quầy", total: "2.450.000đ", status: "Chờ thanh toán", date: "Hôm qua, 17:36" },
   { id: "#OM-1045", customer: "Phạm Gia Huy", channel: "Lazada", externalOrderCode: "LZD-5088771122", paymentMethod: "COD", fulfillmentStatus: "Đã giao", total: "540.000đ", status: "Đã giao", date: "Hôm qua, 15:20" },
   { id: "#OM-1044", customer: "Đỗ Khánh Linh", channel: "Website", paymentMethod: "Thẻ", fulfillmentStatus: "Đang đóng gói", total: "3.120.000đ", status: "Đang xử lý", date: "24/10/2026, 11:05" }

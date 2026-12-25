@@ -155,14 +155,15 @@ describe("Lazada integration utilities & Omnichannel features", () => {
     fireEvent.click(screen.getByRole("button", { name: "Thêm kênh" }))
     const picker = screen.getByRole("dialog", { name: "Thêm kênh bán hàng" })
     expect(within(picker).getByText("Lazada")).toBeInTheDocument()
-    expect(within(picker).getByText("Shopee")).toBeInTheDocument()
+    expect(within(picker).queryByText("Shopee")).not.toBeInTheDocument()
     expect(within(picker).getByText(/Nhận đơn hàng từ website/)).toBeInTheDocument()
 
-    fireEvent.click(within(picker).getByText("Shopee"))
+    fireEvent.click(within(picker).getByText("Lazada"))
     expect(
       screen.queryByRole("dialog", { name: "Thêm kênh bán hàng" })
     ).not.toBeInTheDocument()
-    expect(screen.getByText("Kết nối gian hàng Shopee")).toBeInTheDocument()
+    expect(screen.getByText("Kết nối gian hàng Lazada")).toBeInTheDocument()
+    expect(screen.queryByText(/Shopee/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Hủy" }))
 
     fireEvent.click(screen.getByRole("button", { name: "Thêm kênh" }))
@@ -234,15 +235,13 @@ describe("Lazada integration utilities & Omnichannel features", () => {
     expect(screen.queryByRole("heading", { name: "woo.example.com" })).not.toBeInTheDocument()
     expect(screen.getByText("Cấp lại quyền")).toBeInTheDocument()
 
-    fireEvent.click(within(filter).getByRole("button", { name: /Shopee/ }))
-    expect(screen.getByText("Mộc Store Shopee Mall")).toBeInTheDocument()
-    expect(screen.queryByText("Mộc Store Official Lazada")).not.toBeInTheDocument()
+    expect(within(filter).queryByRole("button", { name: /Shopee/ })).not.toBeInTheDocument()
   })
 
-  it("shows all three channels in the demo and only offers the Lazada ShopSKU helper for Lazada", () => {
+  it("shows both channels in the demo and only offers the Lazada ShopSKU helper for Lazada", () => {
     renderWithQueryClient(<ChannelsPage />)
     expect(screen.getByText("Mộc Store Official Lazada")).toBeInTheDocument()
-    expect(screen.getByText("Mộc Store Shopee Mall")).toBeInTheDocument()
+    expect(screen.queryByText(/Shopee/)).not.toBeInTheDocument()
     expect(screen.getByText("Mộc Store Website")).toBeInTheDocument()
 
     fireEvent.click(screen.getByText("Ghép SKU"))

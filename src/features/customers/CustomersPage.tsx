@@ -639,7 +639,7 @@ export function CustomersPage({
           </h1>
           <p className="mt-1 text-xs text-slate-500 sm:text-sm">
             Đồng bộ hồ sơ 360°, phân nhóm chiết khấu, hạng thành viên, sổ cái
-            điểm thưởng và công nợ từ POS, Lazada, Shopee & Website.
+            điểm thưởng và công nợ từ POS, Lazada & Website.
           </p>
         </div>
 
@@ -784,7 +784,6 @@ export function CustomersPage({
                   { id: "ALL", label: `Tất cả (${customers.length})` },
                   { id: "POS", label: "Tại cửa hàng" },
                   { id: "LAZADA", label: `Lazada (${lazadaCount})` },
-                  { id: "SHOPEE", label: "Shopee" },
                   { id: "WEBSITE", label: "Website" }
                 ].map((tab) => (
                   <button
@@ -1133,7 +1132,6 @@ function CustomerFormModal({
             >
               <option value="POS">Tại cửa hàng (POS)</option>
               <option value="LAZADA">Lazada</option>
-              <option value="SHOPEE">Shopee</option>
               <option value="WEBSITE">Website</option>
               <option value="TIKTOK_SHOP">TikTok Shop</option>
             </select>
