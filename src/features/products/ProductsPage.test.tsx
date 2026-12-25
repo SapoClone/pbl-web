@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as productsApi from "@/api/catalog/products"
 import type { CatalogProduct, CatalogVariantRow } from "@/api/catalog/products"
+import type { Product } from "@/shared/dashboard/dashboard.types"
 import { ProductCombosPanel } from "./ProductCombosPanel"
 import { fetchProductsBundle } from "./ProductsPage"
 import { ProductsTable } from "./ProductsTable"
@@ -102,6 +103,35 @@ describe("products bundle", () => {
     fireEvent.change(search, { target: { value: "893001" } })
     expect(screen.getByText("Cà phê Arabica")).toBeTruthy()
     expect(screen.queryByText("Trà đào")).toBeNull()
+  })
+
+  it("shows five products per page and resets pagination when filtering", async () => {
+    const rows: Product[] = Array.from({ length: 12 }, (_, index) => ({
+      id: `product-${index + 1}`,
+      name: `Product ${index + 1}`,
+      sku: `SKU-${index + 1}`,
+      category: "Category",
+      stock: 0,
+      price: "—",
+      state: "Đang bán"
+    }))
+    render(<ProductsTable section="products" products={rows} />)
+
+    expect(screen.getAllByRole("row")).toHaveLength(6)
+    expect(screen.getByRole("navigation", { name: "Phân trang danh sách sản phẩm" }).textContent).toContain("Trang 1 / 3 · 12 sản phẩm")
+    expect(screen.getByText("Product 1", { exact: true })).toBeTruthy()
+    expect(screen.queryByText("Product 6", { exact: true })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Trang sau" }))
+    expect(screen.getAllByRole("row")).toHaveLength(6)
+    expect(screen.getByText("Product 6", { exact: true })).toBeTruthy()
+    expect(screen.queryByText("Product 1", { exact: true })).toBeNull()
+
+    fireEvent.change(screen.getByPlaceholderText("Tìm tên sản phẩm, mã SKU..."), {
+      target: { value: "Product 1" }
+    })
+    expect(screen.getByText("Product 1", { exact: true })).toBeTruthy()
+    expect(screen.queryByRole("navigation", { name: "Phân trang danh sách sản phẩm" })).toBeNull()
   })
 })
 

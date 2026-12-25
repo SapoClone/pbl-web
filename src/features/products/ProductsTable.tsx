@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react"
 import { ImageOff, PackageX, Pencil, Search, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CopyCodeBadge } from "@/components/ui/micro-ux"
@@ -6,6 +6,8 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { TableSkeleton } from "@/components/ui/table-skeleton"
 import { products as defaultProducts } from "@/shared/dashboard/dashboard.mock"
 import type { Product } from "@/shared/dashboard/dashboard.types"
+
+const PRODUCTS_PER_PAGE = 5
 
 const formatPrice = (value?: number, fallback = "—") =>
   value === undefined ? fallback : `${value.toLocaleString("vi-VN")} ₫`
@@ -66,6 +68,7 @@ export function ProductsTable({
   const [channelFilter, setChannelFilter] = useState<"all" | "lazada" | "shopee">(
     "all"
   )
+  const [page, setPage] = useState(1)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const rows = products ?? defaultProducts
 
@@ -90,6 +93,16 @@ export function ProductsTable({
       }),
     [channelFilter, comboFilter, query, rows, statusFilter]
   )
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PRODUCTS_PER_PAGE))
+  const currentPage = Math.min(page, pageCount)
+  const pagedProducts = useMemo(
+    () => filtered.slice((currentPage - 1) * PRODUCTS_PER_PAGE, currentPage * PRODUCTS_PER_PAGE),
+    [currentPage, filtered]
+  )
+
+  useEffect(() => {
+    setPage(1)
+  }, [channelFilter, comboFilter, query, statusFilter])
 
   const handleDelete = async (product: Product) => {
     if (
@@ -212,7 +225,7 @@ export function ProductsTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtered.map((product) => (
+            {pagedProducts.map((product) => (
               <Fragment key={product.id ?? product.sku}>
               <tr className="hover:bg-slate-50">
                 {section === "inventory" ? <>
@@ -362,6 +375,36 @@ export function ProductsTable({
           />
         )}
       </div>
+      {!loading && filtered.length > PRODUCTS_PER_PAGE && (
+        <nav
+          aria-label="Phân trang danh sách sản phẩm"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-600"
+        >
+          <span>
+            Trang <b className="text-[#163d36]">{currentPage}</b> / {pageCount} · {filtered.length} sản phẩm
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage <= 1}
+              onClick={() => setPage(currentPage - 1)}
+            >
+              Trang trước
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage >= pageCount}
+              onClick={() => setPage(currentPage + 1)}
+            >
+              Trang sau
+            </Button>
+          </div>
+        </nav>
+      )}
     </section>
   )
 }
