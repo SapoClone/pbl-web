@@ -410,7 +410,8 @@ export type PosCheckoutInput = {
   shiftId: string
   customerId?: string
   customerName?: string
-  lines: Array<{ variantId: string; qty: number }>
+  /** `expectedUnitPrice`: the price the cashier saw; the sale is refused (`PRICE_CHANGED`) if it no longer holds */
+  lines: Array<{ variantId: string; qty: number; expectedUnitPrice?: number }>
   orderDiscountType?: "FIXED" | "PERCENT"
   orderDiscountValue?: number
   couponCode?: string
@@ -419,6 +420,15 @@ export type PosCheckoutInput = {
   /** Cash handed over (at least the total): the answer carries the change */
   tenderedCash?: number
   note?: string
+}
+
+/** The server's own price of each line at a branch, by the rule checkout applies */
+export const quotePos = async (input: { branchId: string; lines: Array<{ variantId: string; qty: number }> }) => {
+  const { data } = await gatewayClient.post<{ lines: Array<{ variantId: string; unitPrice: number }> }>(
+    "/sales/api/v1/pos/quote",
+    input
+  )
+  return data
 }
 
 export type PosCheckoutResult = {
@@ -466,6 +476,7 @@ export const posCheckout = async (input: PosCheckoutInput) => {
 }
 
 const salesErrorMessages: Record<string, string> = {
+  PRICE_CHANGED: "Giá vừa thay đổi. Hãy kiểm tra lại tổng tiền rồi thanh toán lại.",
   SHIFT_REQUIRED: "Chưa có ca thu ngân đang mở ở chi nhánh này. Hãy mở ca trước khi bán.",
   SHIFT_NOT_OPEN: "Bạn chưa có ca thu ngân đang mở.",
   SHIFT_NOT_FOUND: "Ca thu ngân không còn tồn tại hoặc đã đóng. Hãy chọn lại ca.",

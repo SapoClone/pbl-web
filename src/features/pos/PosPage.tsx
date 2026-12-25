@@ -23,6 +23,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { getPriceListById, listPriceLists } from "@/api/catalog/pricing"
 import { listActiveVariants } from "@/api/catalog/variants"
 import { listStock } from "@/api/inventory/stock"
 import { listBranches } from "@/api/platform/branches"
@@ -32,6 +33,7 @@ import {
   listAvailablePosShifts,
   openPosShift,
   posCheckout,
+  quotePos,
   salesErrorMessage,
   type CreateOrderInput,
   type PosCheckoutInput,
@@ -193,7 +195,6 @@ export function PosPage() {
     )
   }
 
-  const cart = currentTab.cart
   const customerName = currentTab.customerName
   const paymentMethod = currentTab.paymentMethod
 
@@ -242,6 +243,26 @@ export function PosPage() {
     queryFn: listActiveVariants,
     enabled: !isDemo
   })
+
+  // the branch's own prices, by the rule checkout applies: its active price list, inside its dates
+  const branchPricesQuery = useQuery({
+    queryKey: ["pos-branch-prices", selectedBranchId],
+    queryFn: async () => {
+      const today = new Date().toISOString().slice(0, 10)
+      const list = (await listPriceLists()).find(
+        (l) =>
+          l.status === "ACTIVE" &&
+          l.branchIds.includes(selectedBranchId) &&
+          (!l.startDate || l.startDate <= today) &&
+          (!l.endDate || l.endDate >= today)
+      )
+      const items = list ? ((await getPriceListById(list.id)).items ?? []) : []
+      return new Map(items.map((item) => [item.variantId, item.price]))
+    },
+    enabled: Boolean(selectedBranchId) && !isDemo,
+    staleTime: 0
+  })
+  const branchPrices = branchPricesQuery.data
 
   const stockQuery = useQuery({
     queryKey: ["inventory-stock", selectedBranchId],
@@ -306,7 +327,7 @@ export function PosPage() {
           name: displayName,
           barcode: variant.barcode,
           imageUrl: variant.imageUrl,
-          unitPrice: variant.price,
+          unitPrice: branchPrices?.get(variant.variantId) ?? variant.price,
           available:
             stockVal !== undefined
               ? stockVal
@@ -330,6 +351,7 @@ export function PosPage() {
   }, [
     allStockQuery.data?.data,
     availabilityBySku,
+    branchPrices,
     hasAnyLiveStockRecord,
     isDemo,
     stockQuery.data?.data,
@@ -339,7 +361,29 @@ export function PosPage() {
   // the catalog and the stock are still on their way: a grid of placeholders, never "no product found" or "0/0 SKU"
   const catalogLoading =
     !isDemo &&
-    (variantsQuery.isLoading || allStockQuery.isLoading || stockQuery.isLoading)
+    (variantsQuery.isLoading || allStockQuery.isLoading || stockQuery.isLoading || branchPricesQuery.isLoading)
+
+  // what the cart costs is the server's answer: the tile price is only what is shown until it arrives
+  const cartVariantIds = currentTab.cart.flatMap((line) => (line.variantId ? [line.variantId] : [])).sort()
+  const quoteQuery = useQuery({
+    queryKey: ["pos-quote", selectedBranchId, cartVariantIds],
+    queryFn: () =>
+      quotePos({ branchId: selectedBranchId, lines: cartVariantIds.map((variantId) => ({ variantId, qty: 1 })) }),
+    enabled: Boolean(selectedBranchId) && cartVariantIds.length > 0 && !isDemo,
+    staleTime: 0,
+    retry: false
+  })
+  const quotePending =
+    !isDemo && cartVariantIds.length > 0 && (!quoteQuery.isSuccess || quoteQuery.isFetching)
+
+  // a line keeps no price of its own: it follows the branch it is sold at
+  const cart = currentTab.cart.map((line) => ({
+    ...line,
+    unitPrice:
+      quoteQuery.data?.lines.find((q) => q.variantId === line.variantId)?.unitPrice ??
+      products.find((p) => p.sku === line.sku)?.unitPrice ??
+      line.unitPrice
+  }))
 
   const visibleProducts = useMemo(
     () =>
@@ -495,6 +539,10 @@ export function PosPage() {
           "Không thể thanh toán. Hãy kiểm tra tồn khả dụng, ca thu ngân và quyền tài khoản."
         )
       )
+      // the refusal may be about the price: ask again, so the total on screen is the current one
+      for (const queryKey of [["pos-quote"], ["pos-branch-prices"], ["catalog-variants"]]) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
       if (
         ["SHIFT_REQUIRED", "SHIFT_NOT_FOUND"].includes(
           (e as { response?: { data?: { errorCode?: string } } })?.response?.data
@@ -623,6 +671,7 @@ export function PosPage() {
         salesErrorMessage({ response: { data: { errorCode: "SHIFT_REQUIRED" } } }, "")
       )
     }
+    if (quotePending) return
     const unknown = cart.find((line) => !line.variantId)
     if (unknown) {
       return setError(
@@ -642,7 +691,11 @@ export function PosPage() {
       shiftId: sellingShiftId,
       customerId: currentTab.customerId,
       customerName: customerName.trim() || undefined,
-      lines: cart.map((line) => ({ variantId: line.variantId!, qty: line.quantity })),
+      lines: cart.map((line) => ({
+        variantId: line.variantId!,
+        qty: line.quantity,
+        expectedUnitPrice: line.unitPrice
+      })),
       ...(manualDiscount > 0
         ? {
             orderDiscountType:
@@ -817,6 +870,17 @@ export function PosPage() {
               )}
             </div>
           </div>
+
+          {quoteQuery.isError && (
+            <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+              Không tính được giá của giỏ hàng nên chưa thể thanh toán. Hãy tải lại trang.
+            </p>
+          )}
+          {branchPricesQuery.isError && (
+            <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Không tải được giá riêng của chi nhánh, đang hiện giá chung. Hãy tải lại trang trước khi thu tiền.
+            </p>
+          )}
 
           <div className="mt-5 grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
             {catalogLoading &&
@@ -1286,7 +1350,7 @@ export function PosPage() {
 
             <button
               type="submit"
-              disabled={orderMutation.isPending || !cart.length}
+              disabled={orderMutation.isPending || !cart.length || quotePending}
               className="mt-3.5 h-12 w-full rounded-xl bg-gradient-to-r from-[#16866f] to-[#126b58] text-sm font-bold text-white shadow-[0_4px_16px_rgba(22,134,111,0.3)] transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_22px_rgba(22,134,111,0.4)] active:scale-[0.98] disabled:transform-none disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
             >
               {orderMutation.isPending

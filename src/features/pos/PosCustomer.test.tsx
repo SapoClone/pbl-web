@@ -19,7 +19,8 @@ vi.mock("@/api/sales/orders", async (importOriginal) => {
     ...original,
     getActivePosShift: vi.fn(),
     listAvailablePosShifts: vi.fn(),
-    posCheckout: vi.fn()
+    posCheckout: vi.fn(),
+    quotePos: vi.fn(async () => ({ lines: [] }))
   }
 })
 
