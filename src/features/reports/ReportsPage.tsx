@@ -878,7 +878,7 @@ export function ReportsPage({
                 Cơ cấu tỷ trọng doanh thu theo Kênh bán
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                So sánh đóng góp của POS, Lazada, Shopee và Website.
+                So sánh đóng góp của POS, Lazada và Website.
               </p>
 
               <div className="relative mt-4 h-[290px] w-full">

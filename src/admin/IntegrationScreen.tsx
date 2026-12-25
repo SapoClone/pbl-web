@@ -32,12 +32,12 @@ export function Integrations() {
   const pages = Math.max(1, Math.ceil(total / 6))
   const selected = detail.data
   return <>
-    <Heading title="Theo dõi tích hợp" description="Kết nối Shopee/Lazada, lịch sử đồng bộ và webhook của các doanh nghiệp." />
+    <Heading title="Theo dõi tích hợp" description="Kết nối Lazada, lịch sử đồng bộ và webhook của các doanh nghiệp." />
     <div className="mb-5 flex gap-3">{([['connections', 'Kết nối'], ['sync', 'Lịch sử đồng bộ'], ['webhooks', 'Webhook']] as const).map(([value, label]) => <Button key={value} tone={tab === value ? "primary" : "plain"} onClick={() => { setTab(value); setPage(1) }}>{label}</Button>)}</div>
     <Card>
       {tab === "connections" ? <div className="flex flex-wrap gap-2 border-b p-4">
         <input className="input min-w-[220px] flex-1" placeholder="Tìm tên shop, doanh nghiệp..." value={input} onChange={(e) => setInput(e.target.value)} />
-        <select className="input w-36" value={channel} onChange={(e) => { setChannel(e.target.value); setPage(1) }}><option value="">Tất cả kênh</option><option>Shopee</option><option>Lazada</option></select>
+        <select className="input w-36" value={channel} onChange={(e) => { setChannel(e.target.value); setPage(1) }}><option value="">Tất cả kênh</option><option>Lazada</option></select>
         <select className="input w-44" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}><option value="">Tất cả trạng thái</option>{Object.values(connectionStatuses).map((label) => <option key={label}>{label}</option>)}</select>
       </div> : <div className="flex items-center gap-3 border-b p-4 text-xs"><span>{connectionId ? "Đang lọc theo kết nối đã chọn" : "Tất cả kết nối"}</span>{connectionId && <Button tone="plain" onClick={() => { setConnectionId(""); setPage(1) }}>Bỏ lọc kết nối</Button>}</div>}
       {active.isLoading ? <p className="p-6 text-xs">Đang tải dữ liệu...</p> : active.isError ? <p className="p-6 text-xs text-[#c65248]">{getApiErrorMessage(active.error, "Không thể tải dữ liệu tích hợp")}</p> : <>

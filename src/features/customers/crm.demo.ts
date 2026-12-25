@@ -199,7 +199,7 @@ export const DEMO_CUSTOMERS: CrmCustomerRecord[] = [
     id: "cus-4",
     code: "KH000004",
     memberCode: "MEM20260004",
-    source: "SHOPEE",
+    source: "WEBSITE",
     name: "Trần Quốc Bảo (Đại lý Mộc Bắc)",
     phone: "0988776655",
     email: "quocbao.b2b@mocbac.vn",
@@ -295,9 +295,7 @@ export function buildDemoCustomerOrders(customer: CrmCustomerRecord): OrderApi[]
         name:
           customer.source === "LAZADA"
             ? "Mộc Store Official Lazada"
-            : customer.source === "SHOPEE"
-              ? "Mộc Store Shopee Mall"
-              : "Cửa hàng Flagship Quận 1"
+            : "Cửa hàng Flagship Quận 1"
       },
       items: [
         {

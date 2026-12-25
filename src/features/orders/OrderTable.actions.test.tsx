@@ -223,7 +223,8 @@ describe("order rows show the step and only the next action", () => {
     vi.mocked(salesOps.listSalesChannels).mockRejectedValue(new Error("down"))
     renderTable([apiOrder("DH000001", "confirmed")])
     await screen.findByText("DH000001")
-    for (const name of ["Lazada", "Shopee", "Tại cửa hàng", "Website"]) {
+    expect(screen.queryByRole("button", { name: "Shopee" })).toBeNull()
+      for (const name of ["Lazada", "Tại cửa hàng", "Website"]) {
       expect(screen.getByRole("button", { name })).toBeTruthy()
     }
   })

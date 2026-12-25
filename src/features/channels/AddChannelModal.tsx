@@ -1,6 +1,6 @@
 import { ChevronRight, X } from "lucide-react"
 import type { MarketplaceProvider } from "@/api/integration"
-import { CHANNEL_PROVIDERS } from "./providers"
+import { OFFERED_PROVIDERS } from "./providers"
 
 /** Provider picker opened by "Thêm kênh"; hands off to the provider's own connect modal. */
 export function AddChannelModal({
@@ -41,7 +41,7 @@ export function AddChannelModal({
         </div>
 
         <ul className="mt-4 space-y-2.5">
-          {CHANNEL_PROVIDERS.map((p) => (
+          {OFFERED_PROVIDERS.map((p) => (
             <li key={p.id}>
               <button
                 type="button"

@@ -96,19 +96,11 @@ export function buildDemoChannelBreakdown(
     },
     {
       channelType: "LAZADA",
-      share: 0.34,
-      orderShare: 0.37,
+      share: 0.53,
+      orderShare: 0.58,
       margin: 0.35,
       discountRate: 0.085,
       cancelRate: 0.04
-    },
-    {
-      channelType: "SHOPEE",
-      share: 0.19,
-      orderShare: 0.21,
-      margin: 0.33,
-      discountRate: 0.09,
-      cancelRate: 0.05
     },
     {
       channelType: "WEBSITE",

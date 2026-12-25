@@ -38,7 +38,6 @@ import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 const PRICE_CHANNELS = [
   { value: "POS", label: "POS Tại quầy" },
   { value: "LAZADA", label: "Lazada" },
-  { value: "SHOPEE", label: "Shopee" },
   { value: "TIKTOK", label: "TikTok Shop" },
   { value: "WEBSITE", label: "Website" }
 ] as const
@@ -123,7 +122,7 @@ const DEMO_PRICE_LISTS: PriceListApi[] = [
   },
   {
     id: "77777777-7777-4777-8777-777777777702",
-    name: "Bảng giá Sàn TMĐT (Lazada & Shopee +12% bù phí sàn)",
+    name: "Bảng giá Sàn TMĐT (Lazada +12% bù phí sàn)",
     currency: "VND",
     isDefault: false,
     status: "ACTIVE",
@@ -131,7 +130,7 @@ const DEMO_PRICE_LISTS: PriceListApi[] = [
     endDate: "2027-12-31",
     version: 2,
     branchIds: [],
-    channelTypes: ["LAZADA", "SHOPEE"],
+    channelTypes: ["LAZADA"],
     items: [
       {
         id: "77777777-7777-4777-8777-777777777721",
@@ -302,7 +301,7 @@ export function PriceListsPanel() {
               Chiến lược giá bán đa kênh &amp; chi nhánh (Omnichannel Pricing)
             </p>
             <p className="mt-0.5 text-xs text-slate-600">
-              Tách biệt giá bán tại quầy POS với giá niêm yết trên Lazada / Shopee để bù chi phí chiết khấu sàn hoặc chạy giá ưu đãi theo chi nhánh.
+              Tách biệt giá bán tại quầy POS với giá niêm yết trên Lazada để bù chi phí chiết khấu sàn hoặc chạy giá ưu đãi theo chi nhánh.
             </p>
           </div>
         </div>
@@ -342,7 +341,6 @@ export function PriceListsPanel() {
                 { key: "ALL", label: "Mọi kênh" },
                 { key: "POS", label: "POS" },
                 { key: "LAZADA", label: "Lazada" },
-                { key: "SHOPEE", label: "Shopee" },
                 { key: "WEBSITE", label: "Website" }
               ].map((item) => (
                 <button
@@ -389,7 +387,7 @@ export function PriceListsPanel() {
               Chưa có bảng giá nào phù hợp
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Tạo bảng giá riêng cho POS hoặc sàn Lazada/Shopee để quản lý biên lợi nhuận chính xác.
+              Tạo bảng giá riêng cho POS hoặc sàn Lazada để quản lý biên lợi nhuận chính xác.
             </p>
           </div>
         ) : (
@@ -731,7 +729,7 @@ function PriceListFormModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={120}
-              placeholder="VD: Bảng giá Sàn Shopee & Lazada (+12%)"
+              placeholder="VD: Bảng giá Sàn Lazada (+12%)"
               className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-[#16866f]"
             />
           </label>
