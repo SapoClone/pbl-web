@@ -9,23 +9,33 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useStoreAuth } from "@/store/zustand/useStoreAuth"
 import { ChannelsPage } from "./ChannelsPage"
-import { DEMO_CONNECTIONS } from "./channels.demo"
+import { DEMO_CONNECTIONS, DEMO_SYNC_JOBS } from "./channels.demo"
 
-const wooConnection = DEMO_CONNECTIONS.find((c) => c.provider === "WOOCOMMERCE")!
+const wooConnection = DEMO_CONNECTIONS.find(
+  (c) => c.provider === "WOOCOMMERCE"
+)!
 
-const { triggerInventorySync } = vi.hoisted(() => ({
-  triggerInventorySync: vi.fn()
-}))
+const finishedJob = { ...DEMO_SYNC_JOBS[0], connectionId: wooConnection.id }
+
+const { triggerInventorySync, triggerProductSync, retrySyncJob } = vi.hoisted(
+  () => ({
+    triggerInventorySync: vi.fn(),
+    triggerProductSync: vi.fn(),
+    retrySyncJob: vi.fn()
+  })
+)
 
 vi.mock("@/api/integration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/integration")>()),
   getIntegrationHealth: vi.fn(async () => ({ status: "ok" })),
   listChannelConnections: vi.fn(async () => [wooConnection]),
   listSkuMappings: vi.fn(async () => []),
-  listSyncJobs: vi.fn(async () => []),
+  listSyncJobs: vi.fn(async () => [finishedJob]),
   listSyncConflicts: vi.fn(async () => []),
   listReconciliationRuns: vi.fn(async () => []),
-  triggerInventorySync
+  triggerInventorySync,
+  triggerProductSync,
+  retrySyncJob
 }))
 vi.mock("@/api/catalog/variants", () => ({
   listActiveVariants: vi.fn(async () => [])
@@ -37,7 +47,7 @@ vi.mock("@/api/platform/branches", () => ({
   listBranches: vi.fn(async () => [])
 }))
 
-describe("Channels page: inventory push", () => {
+describe("Channels page: jobs that wait for the shop", () => {
   beforeEach(() => {
     triggerInventorySync.mockReset()
     triggerInventorySync.mockResolvedValue({
@@ -67,9 +77,11 @@ describe("Channels page: inventory push", () => {
       </QueryClientProvider>
     )
 
-    const card = (await screen.findByRole("heading", {
-      name: wooConnection.shopName
-    })).closest("article") as HTMLElement
+    const card = (
+      await screen.findByRole("heading", {
+        name: wooConnection.shopName
+      })
+    ).closest("article") as HTMLElement
     fireEvent.click(within(card).getByText("Đẩy tồn kho"))
 
     await waitFor(() =>
@@ -79,6 +91,55 @@ describe("Channels page: inventory push", () => {
     )
     expect(
       await screen.findByText(/Đã xếp lịch đẩy tồn kho lên sàn \(JOB000042\)/)
+    ).toBeInTheDocument()
+  })
+
+  const openJobs = async () => {
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelsPage />
+      </QueryClientProvider>
+    )
+    await screen.findByRole("heading", { name: wooConnection.shopName })
+    fireEvent.click(screen.getByRole("button", { name: /Tác vụ đồng bộ/ }))
+  }
+
+  it("queues the product download", async () => {
+    triggerProductSync.mockResolvedValue({
+      job: { id: "j2", code: "JOB000043", status: "PENDING" },
+      deduplicated: false
+    })
+    await openJobs()
+    fireEvent.click(await screen.findByText("Tải & Khớp danh mục SP"))
+
+    await waitFor(() =>
+      expect(triggerProductSync).toHaveBeenCalledWith(wooConnection.id, {
+        executeImmediately: false
+      })
+    )
+    expect(
+      await screen.findByText(/Đã xếp lịch tải sản phẩm từ sàn \(JOB000043\)/)
+    ).toBeInTheDocument()
+  })
+
+  it("queues a job that is run again", async () => {
+    retrySyncJob.mockResolvedValue({ ...finishedJob, status: "PENDING" })
+    await openJobs()
+    fireEvent.click(await screen.findByText("Chạy lại"))
+
+    await waitFor(() =>
+      expect(retrySyncJob).toHaveBeenCalledWith(finishedJob.id, {
+        executeImmediately: false
+      })
+    )
+    expect(
+      await screen.findByText(
+        new RegExp(`Đã xếp lịch chạy lại ${finishedJob.code}`)
+      )
     ).toBeInTheDocument()
   })
 })
