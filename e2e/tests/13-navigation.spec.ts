@@ -211,7 +211,7 @@ test("F13.4 Channels with no marketplace: empty state, connect dialog, validatio
     await page.getByRole("button", { name: "Thêm kênh" }).first().click()
     const picker = page.getByRole("dialog")
     await expect(picker.getByRole("heading", { name: "Thêm kênh bán hàng" })).toBeVisible()
-    for (const provider of ["Lazada", "Shopee", "WooCommerce"]) {
+    for (const provider of ["Lazada", "WooCommerce"]) {
       await expect(picker.getByRole("button", { name: new RegExp(provider) })).toBeVisible()
     }
     await picker.getByRole("button", { name: /Lazada/ }).click()
@@ -219,8 +219,6 @@ test("F13.4 Channels with no marketplace: empty state, connect dialog, validatio
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole("heading", { name: "Kết nối gian hàng Lazada" })).toBeVisible()
     await expect(dialog.getByText("Liên kết sàn thương mại điện tử")).toBeVisible()
-    await expect(dialog.getByRole("button", { name: /Sàn TMĐT Lazada/ })).toBeVisible()
-    await expect(dialog.getByRole("button", { name: /Sàn TMĐT Shopee/ })).toBeVisible()
   })
 
   await step("Submitting with no branch is refused by the branch select's validation", async () => {
@@ -277,26 +275,5 @@ test("Connect a Lazada shop through the real marketplace — out of scope", asyn
     await dialog.getByLabel("Chi nhánh ghi nhận doanh thu & đơn hàng *").selectOption({ index: 1 })
     await dialog.getByRole("button", { name: "Tiếp tục tới Cấp quyền Gian hàng" }).click()
     await expect(dialog.getByText(/Đã khởi tạo kết nối/)).toBeVisible()
-  })
-})
-
-test("Connect a Shopee shop through the real marketplace — out of scope", async ({ page, step }) => {
-  test.fixme(
-    true,
-    "Needs an external Shopee Open Platform app: a real Shop ID, Webhook secret and seller authorization callback. " +
-      "The local stack cannot grant a live marketplace token, so this flow cannot be automated here " +
-      "(known gap: marketplace OAuth).",
-  )
-  await page.goto("/channels")
-  await step("Open the Shopee connect dialog and complete the seller's authorization", async () => {
-    await page.getByRole("button", { name: "Thêm gian hàng Shopee" }).click()
-    const dialog = page.getByRole("dialog")
-    await expect(dialog.getByRole("heading", { name: "Kết nối gian hàng Shopee" })).toBeVisible()
-    await dialog.getByLabel("Chi nhánh ghi nhận doanh thu & đơn hàng *").selectOption({ index: 1 })
-    await dialog.getByLabel("Mã gian hàng / Seller ID *").fill("VN10928374")
-    await dialog.getByLabel("Tên gian hàng trên hệ thống *").fill("Mộc Store Official Shopee")
-    await dialog.getByLabel("Khóa bảo mật Webhook / App Secret *").fill("webhook-secret")
-    await dialog.getByRole("button", { name: "Hoàn tất Kết nối Gian hàng" }).click()
-    await expect(page.getByText(/Đã khởi tạo kết nối/)).toBeVisible()
   })
 })

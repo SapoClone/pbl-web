@@ -19,6 +19,8 @@ export type ChannelProviderInfo = {
   supportsProductSync: boolean
   /** Webhook is registered on the store automatically on connect */
   autoWebhook: boolean
+  /** Not offered for new connections; existing ones keep their controls */
+  hidden?: boolean
 }
 
 export const CHANNEL_PROVIDERS: ChannelProviderInfo[] = [
@@ -35,6 +37,19 @@ export const CHANNEL_PROVIDERS: ChannelProviderInfo[] = [
     autoWebhook: false
   },
   {
+    id: "SHOPEE",
+    name: "Shopee",
+    code: "SHP",
+    badgeClassName: "bg-amber-50 text-amber-700",
+    summary: "Nhận đơn hàng, đẩy tồn kho và ghép SKU; ủy quyền qua OAuth.",
+    supportsOAuth: true,
+    supportsTokenRefresh: true,
+    supportsInventorySync: true,
+    supportsProductSync: true,
+    autoWebhook: false,
+    hidden: true
+  },
+  {
     id: "WOOCOMMERCE",
     name: "WooCommerce",
     code: "WOO",
@@ -48,6 +63,8 @@ export const CHANNEL_PROVIDERS: ChannelProviderInfo[] = [
     autoWebhook: true
   }
 ]
+
+export const OFFERED_PROVIDERS = CHANNEL_PROVIDERS.filter((p) => !p.hidden)
 
 const UNKNOWN_PROVIDER: Omit<ChannelProviderInfo, "id" | "name" | "code"> = {
   badgeClassName: "bg-slate-100 text-slate-600",

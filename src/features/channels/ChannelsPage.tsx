@@ -105,7 +105,7 @@ import {
   DEMO_VARIANTS,
   DEMO_WAREHOUSES
 } from "./channels.demo"
-import { CHANNEL_PROVIDERS, getChannelProvider } from "./providers"
+import { getChannelProvider, OFFERED_PROVIDERS } from "./providers"
 
 export type ChannelsTab =
   | "overview"
@@ -1304,7 +1304,7 @@ export function ChannelsPage() {
     count: number
   }> = [
     { id: "ALL", label: "Tất cả", count: connections.length },
-    ...CHANNEL_PROVIDERS.map((p) => ({
+    ...OFFERED_PROVIDERS.map((p) => ({
       id: p.id,
       label: p.name,
       count: connections.filter((c) => c.provider === p.id).length
@@ -1855,7 +1855,7 @@ export function ChannelsPage() {
                 active: true,
                 onAction: null
               },
-              ...CHANNEL_PROVIDERS.map((provider) => {
+              ...OFFERED_PROVIDERS.map((provider) => {
                 const active = connections.some(
                   (c) => c.provider === provider.id && c.status === "CONNECTED"
                 )
