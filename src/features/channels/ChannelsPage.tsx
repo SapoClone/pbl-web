@@ -315,14 +315,14 @@ export function ChannelsPage() {
     enabled: !isDemo
   })
 
-  const branches = isDemo ? DEMO_BRANCHES : (branchesQuery.data?.data ?? [])
-  const warehouses = isDemo ? DEMO_WAREHOUSES : (warehousesQuery.data ?? [])
-  const variants = isDemo ? DEMO_VARIANTS : (variantsQuery.data ?? [])
-  const connections = isDemo ? demoConnections : (connectionsQuery.data ?? [])
-  const mappings = isDemo ? demoMappings : (mappingsQuery.data ?? [])
-  const jobs = isDemo ? demoJobs : (jobsQuery.data ?? [])
-  const conflicts = isDemo ? demoConflicts : (conflictsQuery.data ?? [])
-  const runs = isDemo ? demoRuns : (runsQuery.data ?? [])
+  const branches = isDemo ? DEMO_BRANCHES : branchesQuery.data?.data ?? []
+  const warehouses = isDemo ? DEMO_WAREHOUSES : warehousesQuery.data ?? []
+  const variants = isDemo ? DEMO_VARIANTS : variantsQuery.data ?? []
+  const connections = isDemo ? demoConnections : connectionsQuery.data ?? []
+  const mappings = isDemo ? demoMappings : mappingsQuery.data ?? []
+  const jobs = isDemo ? demoJobs : jobsQuery.data ?? []
+  const conflicts = isDemo ? demoConflicts : conflictsQuery.data ?? []
+  const runs = isDemo ? demoRuns : runsQuery.data ?? []
 
   const integrationOnline = isDemo || healthQuery.data?.status === "ok"
 
@@ -419,7 +419,9 @@ export function ChannelsPage() {
           tenantId: "00000000-0000-4000-8000-000000000001",
           code: `CON-00000${demoConnections.length + 1}`,
           provider: input.provider,
-          connectionKey: `ck_${input.provider.toLowerCase()}_${Math.random().toString(16).slice(2, 14)}`,
+          connectionKey: `ck_${input.provider.toLowerCase()}_${Math.random()
+            .toString(16)
+            .slice(2, 14)}`,
           externalShopId:
             input.externalShopId || `pending_lazada_${Date.now()}`,
           shopName: input.shopName || `Gian hàng ${input.provider} mới`,
@@ -457,12 +459,20 @@ export function ChannelsPage() {
             mode: "OAUTH_INITIATED",
             connectionId: newConn.id,
             provider: newConn.provider,
-            authorizationUrl: `https://auth.lazada.com/oauth/authorize?response_type=code&force_auth=true&redirect_uri=${encodeURIComponent("https://api.sapo.makeasy.id.vn/api/v1/integrations/lazada/callback")}&client_id=lazada-app-key&state=eyJ2IjoidjEiLCJjb25uZWN0aW9uSWQiOiI${newConn.id}In0.demo_hmac_sha256`,
+            authorizationUrl: `https://auth.lazada.com/oauth/authorize?response_type=code&force_auth=true&redirect_uri=${encodeURIComponent(
+              "https://api.sapo.makeasy.id.vn/api/v1/integrations/lazada/callback"
+            )}&client_id=lazada-app-key&state=eyJ2IjoidjEiLCJjb25uZWN0aW9uSWQiOiI${
+              newConn.id
+            }In0.demo_hmac_sha256`,
             stateNonce: `eyJ2IjoidjEiLCJjb25uZWN0aW9uSWQiOiI${newConn.id}In0.demo_hmac_sha256`,
             expiresInSeconds: 600
           })
           setMessage(
-            `Đã khởi tạo kết nối ${newConn.code}. Hãy hoàn tất ủy quyền OAuth 2.0 ${getChannelProvider(newConn.provider).name}.`
+            `Đã khởi tạo kết nối ${
+              newConn.code
+            }. Hãy hoàn tất ủy quyền OAuth 2.0 ${
+              getChannelProvider(newConn.provider).name
+            }.`
           )
         } else {
           setMessage(
@@ -482,7 +492,9 @@ export function ChannelsPage() {
           setOauthSession(authRes)
         }
         setMessage(
-          `Đã khởi tạo kết nối ${created.code}. Vui lòng mở link ủy quyền ${getChannelProvider(created.provider).name}.`
+          `Đã khởi tạo kết nối ${created.code}. Vui lòng mở link ủy quyền ${
+            getChannelProvider(created.provider).name
+          }.`
         )
       } else {
         setMessage(
@@ -501,7 +513,11 @@ export function ChannelsPage() {
           mode: "OAUTH_INITIATED",
           connectionId: conn.id,
           provider: conn.provider,
-          authorizationUrl: `https://auth.lazada.com/oauth/authorize?response_type=code&force_auth=true&redirect_uri=${encodeURIComponent("https://api.sapo.makeasy.id.vn/api/v1/integrations/lazada/callback")}&client_id=lazada-app-key&state=eyJ2IjoidjEiLCJjb25uZWN0aW9uSWQiOiI${conn.id}In0.demo_hmac_sha256`,
+          authorizationUrl: `https://auth.lazada.com/oauth/authorize?response_type=code&force_auth=true&redirect_uri=${encodeURIComponent(
+            "https://api.sapo.makeasy.id.vn/api/v1/integrations/lazada/callback"
+          )}&client_id=lazada-app-key&state=eyJ2IjoidjEiLCJjb25uZWN0aW9uSWQiOiI${
+            conn.id
+          }In0.demo_hmac_sha256`,
           stateNonce: `eyJ2IjoidjEiLCJjb25uZWN0aW9uSWQiOiI${conn.id}In0.demo_hmac_sha256`,
           expiresInSeconds: 600
         })
@@ -761,7 +777,9 @@ export function ChannelsPage() {
         )
         setOrderSyncConn(null)
         setMessage(
-          `Đã đồng bộ đơn hàng ${getChannelProvider(orderSyncConn.provider).name} (${newJob.code}) thành công cho ${orderSyncConn.shopName}.`
+          `Đã đồng bộ đơn hàng ${
+            getChannelProvider(orderSyncConn.provider).name
+          } (${newJob.code}) thành công cho ${orderSyncConn.shopName}.`
         )
         return
       }
@@ -814,11 +832,11 @@ export function ChannelsPage() {
         return
       }
       const res = await triggerProductSync(connectionId, {
-        executeImmediately: true
+        executeImmediately: false
       })
       await refreshAll()
       setMessage(
-        `Đã đồng bộ và khám phá sản phẩm từ sàn (${res.job.code}: ${res.job.status}).`
+        `Đã xếp lịch tải sản phẩm từ sàn (${res.job.code}). Tiến trình chạy nền, xem kết quả ở tab Tác vụ đồng bộ.`
       )
     })
   }
@@ -858,7 +876,11 @@ export function ChannelsPage() {
         )
         setSyncConfigConn(null)
         setMessage(
-          `Đã lưu cấu hình đồng bộ tồn kho (Giữ ${input.safetyStockBuffer ?? 0} SP · Đẩy ${input.stockAllocationPercent ?? 100}% · Tự động đẩy: ${input.autoSyncInventory !== false ? "Bật" : "Tắt"}).`
+          `Đã lưu cấu hình đồng bộ tồn kho (Giữ ${
+            input.safetyStockBuffer ?? 0
+          } SP · Đẩy ${input.stockAllocationPercent ?? 100}% · Tự động đẩy: ${
+            input.autoSyncInventory !== false ? "Bật" : "Tắt"
+          }).`
         )
         toast({
           title: "Đã cập nhật cấu hình đồng bộ gian hàng",
@@ -970,11 +992,14 @@ export function ChannelsPage() {
         setAutoMatchConnId(null)
         setAutoMatchPreview(null)
         setMessage(
-          `Đã tự động nối thành công ${createdMappings.length} mã SKU giữa Catalog và ${conn?.shopName ?? "gian hàng"}.`
+          `Đã tự động nối thành công ${
+            createdMappings.length
+          } mã SKU giữa Catalog và ${conn?.shopName ?? "gian hàng"}.`
         )
         toast({
           title: `Đã nối hàng loạt ${createdMappings.length} mã SKU`,
-          description: "Các xung đột đơn hàng liên quan đã được tự động gỡ khóa.",
+          description:
+            "Các xung đột đơn hàng liên quan đã được tự động gỡ khóa.",
           variant: "success"
         })
         return
@@ -989,9 +1014,7 @@ export function ChannelsPage() {
       setAutoMatchPreview(null)
       await refreshAll()
       const createdCount = !res.dryRun ? res.createdCount : pairs.length
-      setMessage(
-        `Đã liên kết hàng loạt ${createdCount} mã SKU thành công.`
-      )
+      setMessage(`Đã liên kết hàng loạt ${createdCount} mã SKU thành công.`)
       toast({
         title: `Đã nối ${createdCount} mã SKU lên sàn`,
         variant: "success"
@@ -1043,7 +1066,9 @@ export function ChannelsPage() {
           ...prev
         ])
         setMessage(
-          `Đã ghép SKU (${input.externalItemId} / ${input.externalSkuId}) cho ${conn?.shopName ?? "gian hàng"} thành công.`
+          `Đã ghép SKU (${input.externalItemId} / ${input.externalSkuId}) cho ${
+            conn?.shopName ?? "gian hàng"
+          } thành công.`
         )
         return
       }
@@ -1126,9 +1151,11 @@ export function ChannelsPage() {
         setMessage("Đã chạy lại (Replay) tiến trình đồng bộ thành công.")
         return
       }
-      const job = await retrySyncJob(jobId, { executeImmediately: true })
+      const job = await retrySyncJob(jobId, { executeImmediately: false })
       await refreshAll()
-      setMessage(`Đã chạy lại tiến trình ${job.code} (${job.status}).`)
+      setMessage(
+        `Đã xếp lịch chạy lại ${job.code}. Tiến trình chạy nền, xem kết quả ở tab Tác vụ đồng bộ.`
+      )
     })
   }
 
@@ -1469,7 +1496,9 @@ export function ChannelsPage() {
               </div>
             </div>
 
-            {!isDemo && connectionsQuery.isLoading && connections.length === 0 ? (
+            {!isDemo &&
+            connectionsQuery.isLoading &&
+            connections.length === 0 ? (
               <div className="mt-5 grid gap-4 lg:grid-cols-2">
                 {[1, 2].map((i) => (
                   <div
@@ -1567,26 +1596,26 @@ export function ChannelsPage() {
                             </p>
                           </div>
                           {providerInfo.supportsInventorySync && (
-                          <div>
-                            <span className="text-[11px] text-slate-400">
-                              Dự phòng / Đẩy tồn
-                            </span>
-                            <p className="mt-0.5 font-medium text-slate-700">
-                              Giữ {conn.safetyStockBuffer} SP ·{" "}
-                              {conn.stockAllocationPercent}% ·{" "}
-                              <span
-                                className={
-                                  conn.autoSyncInventory !== false
-                                    ? "text-[#147853]"
-                                    : "text-amber-600"
-                                }
-                              >
-                                {conn.autoSyncInventory !== false
-                                  ? "Tự đẩy"
-                                  : "Thủ công"}
+                            <div>
+                              <span className="text-[11px] text-slate-400">
+                                Dự phòng / Đẩy tồn
                               </span>
-                            </p>
-                          </div>
+                              <p className="mt-0.5 font-medium text-slate-700">
+                                Giữ {conn.safetyStockBuffer} SP ·{" "}
+                                {conn.stockAllocationPercent}% ·{" "}
+                                <span
+                                  className={
+                                    conn.autoSyncInventory !== false
+                                      ? "text-[#147853]"
+                                      : "text-amber-600"
+                                  }
+                                >
+                                  {conn.autoSyncInventory !== false
+                                    ? "Tự đẩy"
+                                    : "Thủ công"}
+                                </span>
+                              </p>
+                            </div>
                           )}
                           <div>
                             <span className="text-[11px] text-slate-400">
@@ -1728,31 +1757,31 @@ export function ChannelsPage() {
                           </div>
 
                           {providerInfo.supportsProductSync && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleOpenAutoMatch(conn.id)}
-                            className="h-8 gap-1.5 border-[#16866f]/30 bg-[#f2fbf6] text-xs font-semibold text-[#147853] hover:bg-[#e6f5ee]"
-                          >
-                            <Link2 size={13} /> Gợi ý nối SKU
-                          </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenAutoMatch(conn.id)}
+                              className="h-8 gap-1.5 border-[#16866f]/30 bg-[#f2fbf6] text-xs font-semibold text-[#147853] hover:bg-[#e6f5ee]"
+                            >
+                              <Link2 size={13} /> Gợi ý nối SKU
+                            </Button>
                           )}
                         </div>
 
                         <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50/80 px-2.5 py-1.5 text-xs">
                           <div className="flex items-center gap-1">
                             {providerInfo.supportsInventorySync && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              title="Chỉnh sửa Buffer tồn an toàn, % phân bổ & Tự động đẩy tồn"
-                              onClick={() => setSyncConfigConn(conn)}
-                              className="h-7 gap-1 px-2 text-xs font-medium text-[#16866f] hover:bg-white"
-                            >
-                              <SlidersHorizontal size={13} /> Cấu hình đồng bộ
-                            </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                title="Chỉnh sửa Buffer tồn an toàn, % phân bổ & Tự động đẩy tồn"
+                                onClick={() => setSyncConfigConn(conn)}
+                                className="h-7 gap-1 px-2 text-xs font-medium text-[#16866f] hover:bg-white"
+                              >
+                                <SlidersHorizontal size={13} /> Cấu hình đồng bộ
+                              </Button>
                             )}
 
                             <Button
@@ -1792,17 +1821,17 @@ export function ChannelsPage() {
 
                             {conn.status !== "DISCONNECTED" &&
                               conn.provider !== "WOOCOMMERCE" && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                title="Ngắt kết nối gian hàng"
-                                onClick={() => handleDisconnect(conn)}
-                                className="h-7 px-2 text-slate-400 hover:bg-white hover:text-red-600"
-                              >
-                                <Trash2 size={14} />
-                              </Button>
-                            )}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  title="Ngắt kết nối gian hàng"
+                                  onClick={() => handleDisconnect(conn)}
+                                  className="h-7 px-2 text-slate-400 hover:bg-white hover:text-red-600"
+                                >
+                                  <Trash2 size={14} />
+                                </Button>
+                              )}
                           </div>
                         </div>
                       </div>
@@ -1892,7 +1921,9 @@ export function ChannelsPage() {
                         onClick={ch.onAction}
                         className="w-full text-xs"
                       >
-                        {ch.active ? "Thêm gian hàng khác" : "Thiết lập kết nối"}
+                        {ch.active
+                          ? "Thêm gian hàng khác"
+                          : "Thiết lập kết nối"}
                       </Button>
                     </div>
                   )}
@@ -1909,11 +1940,13 @@ export function ChannelsPage() {
               </h2>
             </div>
             <p className="mt-2 text-xs leading-6 text-slate-500">
-              • <strong>Tồn kho trung tâm là nguồn dữ liệu duy nhất:</strong> Khi
-              phát sinh đơn hàng tại quầy POS hoặc trên Lazada/Shopee, tồn khả
-              dụng sẽ tự động trừ và đẩy số tồn mới lên tất cả các gian hàng đã
-              liên kết.
-              <br />• <strong>Không trùng đơn & không trừ lặp tồn kho:</strong>{" "}
+              • <strong>Tồn kho trung tâm là nguồn dữ liệu duy nhất:</strong>{" "}
+              Khi phát sinh đơn hàng tại quầy POS hoặc trên Lazada/Shopee, tồn
+              khả dụng sẽ tự động trừ và đẩy số tồn mới lên tất cả các gian hàng
+              đã liên kết.
+              <br />• <strong>
+                Không trùng đơn & không trừ lặp tồn kho:
+              </strong>{" "}
               Mỗi mã đơn hàng trên sàn chỉ được tạo một lần duy nhất; các đơn
               hàng lịch sử đã giao hoặc đã hủy được đồng bộ để đối soát doanh
               thu mà không trừ vào tồn kho hiện tại.
