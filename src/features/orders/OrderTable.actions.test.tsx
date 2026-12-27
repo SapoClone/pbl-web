@@ -195,6 +195,30 @@ describe("order rows show the step and only the next action", () => {
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
   })
 
+  it("shows an imported marketplace order as Lazada, not as a counter pickup", async () => {
+    renderTable([
+      {
+        ...apiOrder("DH000001", "confirmed"),
+        channel: { type: "marketplace", name: "marketplace" }
+      }
+    ])
+    const row = within(await rowOf("DH000001"))
+    expect(row.getByText("Lazada")).toBeTruthy()
+    expect(row.getByText("Vận chuyển theo Lazada")).toBeTruthy()
+    expect(row.queryByText("Nhận tại quầy POS")).toBeNull()
+  })
+
+  it("asks for imported marketplace orders under the Lazada tab", async () => {
+    renderTable([apiOrder("DH000001", "confirmed")])
+    await screen.findByText("DH000001")
+    fireEvent.click(screen.getByRole("button", { name: "Lazada" }))
+    await waitFor(() =>
+      expect(ordersApi.listOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({ channel: "lazada,marketplace" })
+      )
+    )
+  })
+
   it("shows only the channel tabs the shop really has", async () => {
     renderTable([apiOrder("DH000001", "confirmed")])
     await screen.findByText("DH000001")

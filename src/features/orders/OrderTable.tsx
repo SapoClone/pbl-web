@@ -240,7 +240,8 @@ const displayChannel = (
   if (rawType === "pos" || rawName.toLowerCase().includes("pos"))
     return "Tại cửa hàng"
   if (rawType === "website" || rawType === "online") return "Website"
-  if (rawType === "marketplace") return rawName || "Sàn TMĐT"
+  // imported orders only say "marketplace"; Lazada is the only marketplace that imports orders
+  if (rawType === "marketplace") return "Lazada"
   if (rawName) return rawName
   return fallbackPaymentMethod === "cod" ? "Sàn TMĐT / COD" : "Tại cửa hàng"
 }
@@ -273,7 +274,7 @@ const formatCarrier3PL = (
   if (c.includes("ghn")) return "FM 3PL: GHN"
   if (c.includes("viettel") || c.includes("vtp")) return "FM 3PL: ViettelPost"
   if (c.includes("jt") || c.includes("j&t")) return "FM 3PL: J&T VN"
-  if (channel === "Lazada") return "FM 3PL: LEX VN"
+  if (channel === "Lazada") return "Vận chuyển theo Lazada"
   if (channel === "Shopee") return "FM 3PL: SPX Express"
   if (channel === "Website") return "FM 3PL: GHN"
   return "Nhận tại quầy POS"
@@ -403,7 +404,8 @@ export function OrderTable({ compact = false }: { compact?: boolean }) {
     // The orders API expects `channel=pos` or `channel=pos,website`, and the same for the statuses.
     // Passing an array makes Axios serialize this as `channel[]=pos`, which
     // the backend DTO does not bind and silently leaves the list unfiltered.
-    if (channel !== "all") params.channel = channel
+    if (channel !== "all")
+      params.channel = channel === "lazada" ? "lazada,marketplace" : channel
     if (status === "processing") params.tab = "processing"
     if (status === "completed") params.tab = "completed"
     if (status === "unpaid") params.paymentStatus = "unpaid"
