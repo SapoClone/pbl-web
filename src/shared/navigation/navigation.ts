@@ -78,6 +78,7 @@ export const navigation: NavigationItem[] = [
     to: "/reports", permission: "reports.view",
     children: [
       { label: "Bán hàng theo kênh", tab: "channels" },
+      { label: "So sánh chi nhánh", tab: "branches" },
       { label: "Báo cáo sản phẩm", tab: "products" },
       { label: "Giá trị tồn & Xuất nhập", tab: "inventory" },
       { label: "Tài chính & Lợi nhuận", tab: "finance" }

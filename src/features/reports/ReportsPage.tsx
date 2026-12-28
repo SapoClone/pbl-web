@@ -14,6 +14,7 @@ import {
   Search,
   Share2,
   ShoppingCart,
+  Store,
   TrendingUp,
   Warehouse
 } from "lucide-react"
@@ -45,6 +46,7 @@ import {
 } from "@/components/ui/micro-ux"
 import { useToast } from "@/components/ui/toast"
 import {
+  getBranchComparisonReport,
   getGrossProfitSummaryReport,
   getInventoryMovementsReport,
   getInventoryValuationReport,
@@ -56,6 +58,8 @@ import {
   type ProductSalesReportItem
 } from "@/api/insight/reports"
 import { AdvancedReportsPanel } from "./AdvancedReportsPanel"
+import { BranchComparisonPanel } from "./BranchComparisonPanel"
+import { buildBranchRows, rankBranches } from "./branchComparison"
 import { listWarehouses } from "@/api/inventory/warehouses"
 import { listBranches } from "@/api/platform/branches"
 import { storeDay } from "@/lib/storeDay"
@@ -74,6 +78,7 @@ import {
 
 export type OmnichannelReportTab =
   | "channels"
+  | "branches"
   | "products"
   | "inventory"
   | "finance"
@@ -136,6 +141,7 @@ function readInitialReportTab(propTab?: string | null): OmnichannelReportTab {
       : null)
   if (
     candidate === "channels" ||
+    candidate === "branches" ||
     candidate === "products" ||
     candidate === "inventory" ||
     candidate === "finance"
@@ -177,6 +183,7 @@ export function ReportsPage({
   useEffect(() => {
     if (
       requestedTab === "channels" ||
+      requestedTab === "branches" ||
       requestedTab === "products" ||
       requestedTab === "inventory" ||
       requestedTab === "finance"
@@ -276,6 +283,13 @@ export function ReportsPage({
     enabled: !isDemo
   })
 
+  const branchComparisonQuery = useQuery({
+    queryKey: ["report-branch-comparison", appliedRange.from, appliedRange.to],
+    queryFn: () =>
+      getBranchComparisonReport({ from: appliedRange.from, to: appliedRange.to }),
+    enabled: !isDemo && tab === "branches"
+  })
+
   const productSalesQuery = useQuery({
     queryKey: ["report-by-product", appliedRange.from, appliedRange.to, branchId],
     queryFn: () =>
@@ -349,6 +363,8 @@ export function ReportsPage({
   // each tab shows a skeleton until its own data is in (never a "0" or an empty message for a call still in flight)
   const channelsLoading =
     !isDemo && (channelQuery.isLoading || trendQuery.isLoading)
+  const branchesLoading =
+    !isDemo && (branchComparisonQuery.isLoading || branchesQuery.isLoading)
   const productsLoading =
     !isDemo &&
     (productMode === "slow"
@@ -361,6 +377,8 @@ export function ReportsPage({
   const activeReportQueries =
     tab === "channels"
       ? [channelQuery, trendQuery]
+      : tab === "branches"
+        ? [branchComparisonQuery]
       : tab === "products"
         ? [productMode === "slow" ? slowMovingQuery : productSalesQuery]
         : tab === "inventory"
@@ -408,6 +426,15 @@ export function ReportsPage({
       }
     })
   }, [isDemo, demoTrend, channelQuery.data?.data])
+
+  const branchRows = buildBranchRows(
+    isDemo
+      ? buildDemoBranchProfitability(
+          buildDemoRevenueTrend(appliedRange.from, appliedRange.to)
+        )
+      : (branchComparisonQuery.data?.branches ?? []),
+    branches
+  )
 
   const sortedProducts = useMemo(() => {
     const base: ProductSalesReportItem[] = isDemo
@@ -568,6 +595,14 @@ export function ReportsPage({
         ...channelRows.map(
           (r) =>
             `"${r.channelLabel}",${r.orderCount},${r.completedOrderCount},${r.cancelledOrderCount},${r.grossSalesRevenue},${r.discountTotal},${r.netSalesRevenue},${r.grossProfit},${r.aovNum},${r.shareNum}`
+        )
+      ]
+    } else if (tab === "branches") {
+      lines = [
+        "Chi nhánh,Doanh thu thuần,Tỷ trọng (%),Lợi nhuận gộp,Biên lãi gộp (%),Đơn hoàn tất,Trung bình mỗi đơn",
+        ...rankBranches(branchRows, "netSalesRevenue").map(
+          (b) =>
+            `"${b.name}",${b.netSalesRevenue},${b.sharePct.toFixed(2)},${b.grossProfit},${b.grossMarginPct},${b.completedOrderCount},${b.aov}`
         )
       ]
     } else if (tab === "products" && productMode === "top") {
@@ -748,22 +783,24 @@ export function ReportsPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-500">Chi nhánh:</span>
-            <select
-              aria-label="Chọn chi nhánh báo cáo"
-              value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
-              className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-[#163d36] outline-none focus:border-[#16866f]"
-            >
-              <option value="">Toàn chuỗi cửa hàng</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {tab !== "branches" ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-slate-500">Chi nhánh:</span>
+              <select
+                aria-label="Chọn chi nhánh báo cáo"
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-[#163d36] outline-none focus:border-[#16866f]"
+              >
+                <option value="">Toàn chuỗi cửa hàng</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
         </div>
         {rangeError ? (
           <p className="mt-2 text-xs font-medium text-red-600">{rangeError}</p>
@@ -782,6 +819,11 @@ export function ReportsPage({
               label: "Bán hàng theo Kênh",
               icon: Share2,
               badge: tab === "channels" && !channelsLoading ? channelRows.length : undefined
+            },
+            {
+              value: "branches",
+              label: "So sánh chi nhánh",
+              icon: Store
             },
             {
               value: "products",
@@ -827,6 +869,12 @@ export function ReportsPage({
             Thử tải lại
           </Button>
         </section>
+      ) : null}
+
+      {tab === "branches" && branchesLoading ? (
+        <ReportSkeleton />
+      ) : tab === "branches" && !branchComparisonQuery.isError ? (
+        <BranchComparisonPanel rows={branchRows} />
       ) : null}
 
       {/* ============================================================ */}
