@@ -59,6 +59,7 @@ import {
 } from "@/api/insight/reports"
 import { AdvancedReportsPanel } from "./AdvancedReportsPanel"
 import { BranchComparisonPanel } from "./BranchComparisonPanel"
+import { BranchAiAnalysis } from "@/features/assistant/BranchAiAnalysis"
 import { buildBranchRows, rankBranches } from "./branchComparison"
 import { listWarehouses } from "@/api/inventory/warehouses"
 import { listBranches } from "@/api/platform/branches"
@@ -874,7 +875,17 @@ export function ReportsPage({
       {tab === "branches" && branchesLoading ? (
         <ReportSkeleton />
       ) : tab === "branches" && !branchComparisonQuery.isError ? (
-        <BranchComparisonPanel rows={branchRows} />
+        <div className="space-y-6">
+          <BranchComparisonPanel rows={branchRows} />
+          {!isDemo && branchRows.length > 0 ? (
+            <BranchAiAnalysis
+              key={`${appliedRange.from}:${appliedRange.to}`}
+              from={appliedRange.from}
+              to={appliedRange.to}
+              branches={branchRows.map((row) => ({ id: row.branchId, name: row.name }))}
+            />
+          ) : null}
+        </div>
       ) : null}
 
       {/* ============================================================ */}

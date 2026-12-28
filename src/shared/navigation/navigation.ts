@@ -8,6 +8,7 @@ import {
   Package,
   Share2,
   ShieldCheck,
+  Sparkles,
   Ticket,
   Truck,
   UsersRound,
@@ -84,6 +85,7 @@ export const navigation: NavigationItem[] = [
       { label: "Tài chính & Lợi nhuận", tab: "finance" }
     ]
   },
+  { label: "Trợ lý AI", icon: Sparkles, to: "/assistant", permission: "reports.view" },
   { label: "Nhập hàng & NCC", icon: Truck, to: "/suppliers", permission: "purchasing.view" },
   {
     label: "Nhân viên & Quyền",
