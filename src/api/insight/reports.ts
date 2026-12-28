@@ -149,6 +149,10 @@ export type BranchProfitabilityItem = {
   aov: number | string
 }
 
+export type BranchComparisonItem = BranchProfitabilityItem & {
+  isProfitProvisional?: boolean
+}
+
 export type GrossProfitSummaryResponse = {
   period: { from: string; to: string }
   summary: {
@@ -291,7 +295,7 @@ export const getGrossProfitByProductReport = async (params: Record<string, unkno
 export const getGrossProfitByBranchReport = async (params: Record<string, unknown> = {}) =>
   (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/gross-profit/by-branch", { params })).data
 export const getBranchComparisonReport = async (params: Record<string, unknown> = {}) =>
-  (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/branches/comparison", { params })).data
+  (await gatewayClient.get<{ branches: BranchComparisonItem[] }>("/insight/api/v1/insight/reports/branches/comparison", { params })).data
 export const getBranchRankingReport = async (params: Record<string, unknown> = {}) =>
   (await gatewayClient.get<Record<string, unknown>>("/insight/api/v1/insight/reports/branches/ranking", { params })).data
 export const getSalesSummaryHourly = async (params: Record<string, unknown> = {}) =>
