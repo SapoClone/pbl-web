@@ -156,6 +156,14 @@ describe("POS checkout", () => {
     expect(sent.tenderedCash).toBeUndefined()
   })
 
+  it("does not offer Ship COD: the server only holds the stock for it and creates no order", async () => {
+    vi.mocked(ordersApi.getActivePosShift).mockResolvedValue(openShift("sh1"))
+    renderPos()
+    await screen.findByText(/Q01.*Đang mở/)
+    expect(screen.getByRole("button", { name: /Quẹt thẻ POS/ })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /COD/ })).toBeNull()
+  })
+
   it("shows the server's reason when the sale is refused", async () => {
     vi.mocked(ordersApi.getActivePosShift).mockResolvedValue(openShift("sh1"))
     vi.mocked(ordersApi.posCheckout).mockRejectedValue({ response: { data: { errorCode: "INSUFFICIENT_STOCK", message: "x" } } })
