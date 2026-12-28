@@ -26,6 +26,7 @@ export function Topbar({
     "/promotions": "Khuyến mãi & Coupon",
     "/channels": "Kênh bán hàng",
     "/reports": "Báo cáo Đa kênh",
+    "/assistant": "Trợ lý AI",
     "/suppliers": "Nhà cung cấp",
     "/staff": "Nhân viên & Phân quyền",
     "/settings": "Cài đặt Cửa hàng"
