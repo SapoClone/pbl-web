@@ -386,29 +386,12 @@ export function SkuMappingsPanel({
                       </span>
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-3">
-                        {internalVariant?.imageUrl ? (
-                          <img
-                            src={internalVariant.imageUrl}
-                            alt={item.externalProductName ?? item.internalSkuCode}
-                            className="shadow-xs h-10 w-10 shrink-0 rounded-lg border border-slate-200 object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#eef0ff] text-xs font-bold text-[#0f146d]">
-                            {(item.externalProductName ?? item.internalSkuCode)
-                              .slice(0, 1)
-                              .toUpperCase()}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="font-medium text-[#163d36]">
-                            {item.externalProductName ?? "Sản phẩm sàn TMĐT"}
-                          </p>
-                          <span className="text-xs text-slate-400">
-                            SellerSKU: {item.externalSkuCode ?? "—"}
-                          </span>
-                        </div>
-                      </div>
+                      <p className="font-medium text-[#163d36]">
+                        {item.externalProductName ?? "Sản phẩm sàn TMĐT"}
+                      </p>
+                      <span className="text-xs text-slate-400">
+                        SellerSKU: {item.externalSkuCode ?? "—"}
+                      </span>
                     </td>
                     <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
                       <div>Item: {item.externalItemId}</div>
@@ -417,14 +400,31 @@ export function SkuMappingsPanel({
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-[#e6f5ee] px-2 py-1 font-mono text-xs font-semibold text-[#147853]">
-                        <Link2 size={12} /> {item.internalSkuCode}
-                      </span>
-                      {internalVariant && (
-                        <span className="mt-0.5 block text-[11px] text-slate-400">
-                          {internalVariant.name}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-3">
+                        {internalVariant?.imageUrl ? (
+                          <img
+                            src={internalVariant.imageUrl}
+                            alt={internalVariant.name}
+                            className="shadow-xs h-10 w-10 shrink-0 rounded-lg border border-slate-200 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#eef0ff] text-xs font-bold text-[#0f146d]">
+                            {(internalVariant?.name ?? item.internalSkuCode)
+                              .slice(0, 1)
+                              .toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-[#e6f5ee] px-2 py-1 font-mono text-xs font-semibold text-[#147853]">
+                            <Link2 size={12} /> {item.internalSkuCode}
+                          </span>
+                          {internalVariant && (
+                            <span className="mt-0.5 block text-[11px] text-slate-400">
+                              {internalVariant.name}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="font-medium text-slate-700">

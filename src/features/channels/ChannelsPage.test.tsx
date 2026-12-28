@@ -135,6 +135,18 @@ describe("Lazada integration utilities & Omnichannel features", () => {
     })
   })
 
+  it("shows the catalog image next to the internal product, not the marketplace one", () => {
+    renderWithQueryClient(<ChannelsPage />)
+    fireEvent.click(screen.getByText("Ghép SKU"))
+
+    const row = screen
+      .getByText("Bình giữ nhiệt Terra 500ml Chính Hãng")
+      .closest("tr") as HTMLElement
+    const [, marketplaceCell, , internalCell] = within(row).getAllByRole("cell")
+    expect(marketplaceCell.querySelector("img")).toBeNull()
+    expect(internalCell.querySelector("img")).toBeInTheDocument()
+  })
+
   it("keeps sidebar sub-items in sync with the page tabs", () => {
     const channelsNav = navigation.find((item) => item.to === "/channels")
     expect(channelsNav?.label).toBe("Kênh bán hàng")
