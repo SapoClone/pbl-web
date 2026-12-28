@@ -1232,8 +1232,7 @@ export function PosPage() {
                 {[
                   { id: "cash", label: "Tiền mặt", icon: Wallet },
                   { id: "transfer", label: "Chuyển khoản QR", icon: QrCode },
-                  { id: "card", label: "Quẹt thẻ POS", icon: CreditCard },
-                  { id: "cod", label: "Ship COD", icon: Store }
+                  { id: "card", label: "Quẹt thẻ POS", icon: CreditCard }
                 ].map((pm) => {
                   const Icon = pm.icon
                   const active = paymentMethod === pm.id
